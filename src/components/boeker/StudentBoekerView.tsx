@@ -103,14 +103,16 @@ export function StudentBoekerView({ studentAccessHash, onBack }: StudentBoekerVi
     if (!student) return;
 
     try {
-      const { data: book, error: bookError } = await supabase
-        .from('books')
-        .select('*')
-        .eq('school_id', student.school_id)
-        .eq('isbn', isbn)
-        .single();
+      const { data: found, error: findError } = await supabase.rpc('webwijzer_library_find', {
+        p_hash: studentAccessHash,
+        p_code: isbn
+      });
 
-      if (bookError || !book) {
+      if (findError) throw findError;
+
+      const book = found as { type: string; id: string; title: string; available: boolean } | null;
+
+      if (!book || book.type !== 'book') {
         setToast({ message: 'Dit boek is niet beschikbaar in de bibliotheek', type: 'error' });
         return;
       }
@@ -121,30 +123,18 @@ export function StudentBoekerView({ studentAccessHash, onBack }: StudentBoekerVi
         return;
       }
 
-      if (book.available_copies <= 0) {
-        setToast({ message: 'Dit boek is momenteel niet beschikbaar', type: 'error' });
-        return;
-      }
-
-      const { data: studentBook, error: borrowError } = await supabase
-        .from('student_books')
-        .insert({
-          student_id: student.id,
-          book_id: book.id,
-          status: 'current'
-        })
-        .select(`
-          *,
-          books (*)
-        `)
-        .single();
+      const { data: borrowed, error: borrowError } = await supabase.rpc('webwijzer_library_borrow', {
+        p_hash: studentAccessHash,
+        p_type: 'book',
+        p_item_id: book.id
+      });
 
       if (borrowError) throw borrowError;
 
-      await supabase
-        .from('books')
-        .update({ available_copies: book.available_copies - 1 })
-        .eq('id', book.id);
+      if ((borrowed as { status: string }).status !== 'ok') {
+        setToast({ message: 'Dit boek is momenteel niet beschikbaar', type: 'error' });
+        return;
+      }
 
       setToast({ message: `${book.title} toegevoegd aan je boeken!`, type: 'success' });
       fetchStudentBooks();
@@ -158,21 +148,14 @@ export function StudentBoekerView({ studentAccessHash, onBack }: StudentBoekerVi
     if (!confirm(`Weet je zeker dat je "${studentBook.books.title}" wilt inleveren?`)) return;
 
     try {
-      const { error } = await supabase
-        .from('student_books')
-        .update({ status: 'returned', returned_at: new Date().toISOString() })
-        .eq('id', studentBook.id);
+      const { data, error } = await supabase.rpc('webwijzer_library_return', {
+        p_hash: studentAccessHash,
+        p_type: 'book',
+        p_loan_id: studentBook.id
+      });
 
       if (error) throw error;
-
-      const { error: bookError } = await supabase
-        .from('books')
-        .update({
-          available_copies: supabase.raw('available_copies + 1')
-        })
-        .eq('id', studentBook.book_id);
-
-      if (bookError) throw bookError;
+      if ((data as { status: string }).status !== 'ok') throw new Error('Loan not found');
 
       setToast({ message: 'Boek ingeleverd', type: 'success' });
       fetchStudentBooks();

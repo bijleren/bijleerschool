@@ -550,7 +550,7 @@ export function BookLibrary({ schoolId, onViewStudent }: BookLibraryProps) {
 
         if (totalCopies < copiesOut) {
           const { data: activeLoans, error: loansError } = await supabase
-            .from('book_loans')
+            .from('student_books')
             .select(`
               id,
               student:students(first_name, last_name)
@@ -1682,15 +1682,15 @@ export function BookLibrary({ schoolId, onViewStudent }: BookLibraryProps) {
                                   try {
                                     const { error } = await supabase
                                       .from('student_books')
-                                      .update({ status: 'returned' })
+                                      .update({ status: 'returned', returned_at: new Date().toISOString() })
                                       .eq('id', borrower.id);
 
                                     if (error) throw error;
 
-                                    await supabase
-                                      .from('books')
-                                      .update({ available_copies: viewingBook.available_copies + 1 })
-                                      .eq('id', viewingBook.id);
+                                    await supabase.rpc('adjust_book_available_copies', {
+                                      p_book_id: viewingBook.id,
+                                      p_delta: 1
+                                    });
 
                                     setToast({ message: 'Boek geretourneerd', type: 'success' });
 

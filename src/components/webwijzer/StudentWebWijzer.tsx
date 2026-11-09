@@ -1102,7 +1102,7 @@ export function StudentWebWijzer({ studentId, studentName, accessHash, openVideo
       {showBibliotheek && schoolId && (
         <StudentBibliotheekModal
           studentId={studentId}
-          schoolId={schoolId}
+          accessHash={accessHash}
           onClose={() => setShowBibliotheek(false)}
         />
       )}

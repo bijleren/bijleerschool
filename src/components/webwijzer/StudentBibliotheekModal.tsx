@@ -29,94 +29,61 @@ interface Material {
 
 interface StudentBibliotheekModalProps {
   studentId: string;
-  schoolId: string;
+  /** Set on the public WebWijzer login; absent in the teacher preview. */
+  accessHash?: string;
   onClose: () => void;
 }
 
-export function StudentBibliotheekModal({ studentId, schoolId, onClose }: StudentBibliotheekModalProps) {
+export function StudentBibliotheekModal({ studentId, accessHash, onClose }: StudentBibliotheekModalProps) {
+  const [hash, setHash] = useState<string | null>(accessHash ?? null);
   const [books, setBooks] = useState<Book[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [loading, setLoading] = useState(true);
   const [showScanner, setShowScanner] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [scannedItem, setScannedItem] = useState<{code: string; type: 'book' | 'material'; title: string} | null>(null);
+  const [scannedItem, setScannedItem] = useState<{id: string; type: 'book' | 'material'; title: string} | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [selectedMaterial, setMaterial] = useState<Material | null>(null);
   const [showReadingModal, setShowReadingModal] = useState(false);
   const [showReturnModal, setShowReturnModal] = useState(false);
 
+  // Public login passes the hash; in the teacher preview it is read from the student.
   useEffect(() => {
-    fetchBibliotheek();
-  }, [studentId]);
+    if (accessHash) {
+      setHash(accessHash);
+      return;
+    }
+    supabase
+      .from('students')
+      .select('access_hash')
+      .eq('id', studentId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.access_hash) {
+          setHash(data.access_hash);
+        } else {
+          setError('Fout bij ophalen van items');
+          setLoading(false);
+        }
+      });
+  }, [studentId, accessHash]);
 
-  const fetchBibliotheek = async () => {
+  useEffect(() => {
+    if (hash) fetchBibliotheek(hash);
+  }, [hash]);
+
+  const fetchBibliotheek = async (studentHash: string) => {
     try {
       setLoading(true);
 
-      const [booksResult, materialsResult] = await Promise.all([
-        supabase
-          .from('student_books')
-          .select(`
-            id,
-            borrowed_at,
-            books (
-              id,
-              title,
-              author,
-              cover_image_url,
-              custom_cover_url
-            )
-          `)
-          .eq('student_id', studentId)
-          .is('returned_at', null),
+      const { data, error: libraryError } = await supabase.rpc('webwijzer_library', { p_hash: studentHash });
 
-        supabase
-          .from('school_material_loans')
-          .select(`
-            id,
-            loaned_at,
-            school_materials (
-              id,
-              title,
-              description,
-              photo_url,
-              blink_code
-            )
-          `)
-          .eq('student_id', studentId)
-          .is('returned_at', null)
-      ]);
+      if (libraryError) throw libraryError;
 
-      if (booksResult.error) throw booksResult.error;
-      if (materialsResult.error) throw materialsResult.error;
-
-      const formattedBooks = (booksResult.data || [])
-        .filter(item => item.books)
-        .map(item => ({
-          id: item.books.id,
-          title: item.books.title,
-          author: item.books.author,
-          cover_image_url: item.books.cover_image_url,
-          custom_cover_url: item.books.custom_cover_url,
-          borrowed_at: item.borrowed_at,
-          student_book_id: item.id
-        }));
-
-      const formattedMaterials = (materialsResult.data || [])
-        .filter(item => item.school_materials)
-        .map(item => ({
-          id: item.school_materials.id,
-          title: item.school_materials.title,
-          description: item.school_materials.description,
-          photo_url: item.school_materials.photo_url,
-          blink_code: item.school_materials.blink_code,
-          loaned_at: item.loaned_at,
-          material_loan_id: item.id
-        }));
-
-      setBooks(formattedBooks);
-      setMaterials(formattedMaterials);
+      const library = data as { books: Book[]; materials: Material[] } | null;
+      setBooks(library?.books ?? []);
+      setMaterials(library?.materials ?? []);
     } catch (error) {
       console.error('Error fetching bibliotheek:', error);
       setError('Fout bij ophalen van items');
@@ -126,139 +93,72 @@ export function StudentBibliotheekModal({ studentId, schoolId, onClose }: Studen
   };
 
   const handleScan = async (code: string) => {
+    if (!hash) return;
+
     try {
       setError(null);
       setConfirming(true);
 
-      let cleanCode = code;
-      if (code.includes('blinkqr.app/qr/')) {
-        cleanCode = code.split('blinkqr.app/qr/')[1];
-      }
+      const { data, error: findError } = await supabase.rpc('webwijzer_library_find', {
+        p_hash: hash,
+        p_code: code
+      });
 
-      const isBlinkQR = cleanCode.includes('-');
+      if (findError) throw findError;
 
-      if (isBlinkQR) {
-        const { data: materialData, error: materialError } = await supabase
-          .from('school_materials')
-          .select('id, title, is_available')
-          .eq('school_id', schoolId)
-          .eq('blink_code', cleanCode)
-          .maybeSingle();
+      const found = data as {
+        type: 'book' | 'material';
+        id: string;
+        title: string;
+        available: boolean;
+        already_borrowed: boolean;
+      } | null;
 
-        if (materialError) throw materialError;
-        if (!materialData) {
-          setError('Materiaal niet gevonden');
-          setConfirming(false);
-          return;
-        }
-
-        if (!materialData.is_available) {
-          setError('Materiaal is niet beschikbaar');
-          setConfirming(false);
-          return;
-        }
-
-        setScannedItem({ code: cleanCode, type: 'material', title: materialData.title });
+      if (!found) {
+        setError('Boek of materiaal niet gevonden');
+      } else if (found.already_borrowed) {
+        setError('Je hebt dit al geleend');
+      } else if (!found.available) {
+        setError(found.type === 'book' ? 'Boek is niet beschikbaar' : 'Materiaal is niet beschikbaar');
       } else {
-        const { data: bookData, error: bookError } = await supabase
-          .from('books')
-          .select('id, title, available_copies')
-          .eq('school_id', schoolId)
-          .eq('isbn', cleanCode)
-          .maybeSingle();
-
-        if (bookError) throw bookError;
-        if (!bookData) {
-          setError('Boek niet gevonden');
-          setConfirming(false);
-          return;
-        }
-
-        if (bookData.available_copies <= 0) {
-          setError('Boek is niet beschikbaar');
-          setConfirming(false);
-          return;
-        }
-
-        setScannedItem({ code: cleanCode, type: 'book', title: bookData.title });
+        setScannedItem({ id: found.id, type: found.type, title: found.title });
       }
-
-      setConfirming(false);
     } catch (error) {
       console.error('Error processing scan:', error);
       setError('Fout bij scannen');
+    } finally {
       setConfirming(false);
     }
   };
 
   const handleConfirm = async () => {
-    if (!scannedItem) return;
+    if (!scannedItem || !hash) return;
 
     try {
       setConfirming(true);
       setError(null);
 
-      if (scannedItem.type === 'book') {
-        const { data: bookData, error: bookError } = await supabase
-          .from('books')
-          .select('id, available_copies')
-          .eq('school_id', schoolId)
-          .eq('isbn', scannedItem.code)
-          .maybeSingle();
+      const { data, error: borrowError } = await supabase.rpc('webwijzer_library_borrow', {
+        p_hash: hash,
+        p_type: scannedItem.type,
+        p_item_id: scannedItem.id
+      });
 
-        if (bookError) throw bookError;
-        if (!bookData) {
-          setError('Boek niet gevonden');
-          return;
-        }
+      if (borrowError) throw borrowError;
 
-        const { error: loanError } = await supabase
-          .from('student_books')
-          .insert({
-            student_id: studentId,
-            book_id: bookData.id,
-            borrowed_at: new Date().toISOString()
-          });
-
-        if (loanError) throw loanError;
-
-        await supabase
-          .from('books')
-          .update({ available_copies: bookData.available_copies - 1 })
-          .eq('id', bookData.id);
-      } else {
-        const { data: materialData, error: materialError } = await supabase
-          .from('school_materials')
-          .select('id')
-          .eq('school_id', schoolId)
-          .eq('blink_code', scannedItem.code)
-          .maybeSingle();
-
-        if (materialError) throw materialError;
-        if (!materialData) {
-          setError('Materiaal niet gevonden');
-          return;
-        }
-
-        const { error: loanError } = await supabase
-          .from('school_material_loans')
-          .insert({
-            material_id: materialData.id,
-            student_id: studentId,
-            loaned_at: new Date().toISOString()
-          });
-
-        if (loanError) throw loanError;
-
-        await supabase
-          .from('school_materials')
-          .update({ is_available: false })
-          .eq('id', materialData.id);
+      const status = (data as { status: string }).status;
+      if (status !== 'ok') {
+        setError(
+          status === 'already_borrowed' ? 'Je hebt dit al geleend'
+            : status === 'unavailable' ? 'Dit is niet meer beschikbaar'
+            : 'Niet gevonden'
+        );
+        return;
       }
 
       setShowScanner(false);
       setScannedItem(null);
-      fetchBibliotheek();
+      fetchBibliotheek(hash);
     } catch (error) {
       console.error('Error confirming item:', error);
       setError('Fout bij toevoegen');
@@ -301,14 +201,14 @@ export function StudentBibliotheekModal({ studentId, schoolId, onClose }: Studen
   const handleReadingComplete = () => {
     setShowReadingModal(false);
     setSelectedBook(null);
-    fetchBibliotheek();
+    if (hash) fetchBibliotheek(hash);
   };
 
   const handleReturnComplete = () => {
     setShowReturnModal(false);
     setSelectedBook(null);
     setMaterial(null);
-    fetchBibliotheek();
+    if (hash) fetchBibliotheek(hash);
   };
 
   const modalRef = useFocusTrap(true);
@@ -602,16 +502,17 @@ export function StudentBibliotheekModal({ studentId, schoolId, onClose }: Studen
         )}
       </div>
 
-      {showReadingModal && selectedBook && (
+      {showReadingModal && selectedBook && hash && (
         <ReadingSessionModal
           book={selectedBook}
           studentId={studentId}
+          accessHash={hash}
           onClose={() => setShowReadingModal(false)}
           onComplete={handleReadingComplete}
         />
       )}
 
-      {showReturnModal && (selectedBook || selectedMaterial) && (
+      {showReturnModal && hash && (selectedBook || selectedMaterial) && (
         <ReturnItemModal
           item={
             selectedBook
@@ -631,6 +532,7 @@ export function StudentBibliotheekModal({ studentId, schoolId, onClose }: Studen
                 }
           }
           studentId={studentId}
+          accessHash={hash}
           onClose={() => setShowReturnModal(false)}
           onComplete={handleReturnComplete}
         />

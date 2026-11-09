@@ -13,6 +13,7 @@ interface ReadingSessionModalProps {
     student_book_id: string;
   };
   studentId: string;
+  accessHash: string;
   onClose: () => void;
   onComplete: () => void;
 }
@@ -24,7 +25,7 @@ const EMOTIONS = [
   { value: 'sad', label: 'Verdrietig', icon: Frown, color: 'text-blue-500' }
 ];
 
-export function ReadingSessionModal({ book, studentId, onClose, onComplete }: ReadingSessionModalProps) {
+export function ReadingSessionModal({ book, studentId, accessHash, onClose, onComplete }: ReadingSessionModalProps) {
   const [isTimerMode, setIsTimerMode] = useState(true);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
@@ -166,22 +167,18 @@ export function ReadingSessionModal({ book, studentId, onClose, onComplete }: Re
         uploadedAudioUrl = publicUrl;
       }
 
-      const { error: insertError } = await supabase
-        .from('reading_sessions')
-        .insert({
-          student_book_id: book.student_book_id,
-          student_id: studentId,
-          book_id: book.id,
-          start_time: new Date().toISOString(),
-          end_time: new Date().toISOString(),
-          duration_minutes: durationMinutes,
-          manual_duration: !isTimerMode,
-          end_page: parseInt(endPage),
-          emotion: emotion,
-          audio_url: uploadedAudioUrl
-        });
+      const { data, error: logError } = await supabase.rpc('webwijzer_library_log_reading', {
+        p_hash: accessHash,
+        p_student_book_id: book.student_book_id,
+        p_duration_minutes: durationMinutes,
+        p_manual: !isTimerMode,
+        p_end_page: parseInt(endPage),
+        p_emotion: emotion,
+        p_audio_url: uploadedAudioUrl
+      });
 
-      if (insertError) throw insertError;
+      if (logError) throw logError;
+      if ((data as { status: string }).status !== 'ok') throw new Error('Loan not found');
 
       onComplete();
     } catch (err) {

@@ -174,6 +174,22 @@ export function QuickScanModal({ schoolId, onClose, onBookProcessed }: QuickScan
     setShowScanner(true);
   };
 
+  const returnedFields = (isBook: boolean) => ({
+    returned_at: new Date().toISOString(),
+    ...(isBook ? { status: 'returned' } : {})
+  });
+
+  const adjustStock = async (item: Book | Material, isBook: boolean, delta: number) => {
+    const { error } = isBook
+      ? await supabase.rpc('adjust_book_available_copies', { p_book_id: item.id, p_delta: delta })
+      : await supabase
+          .from('school_materials')
+          .update({ available_copies: item.available_copies + delta })
+          .eq('id', item.id);
+
+    if (error) throw error;
+  };
+
   const handleBookScan = async (isbn: string) => {
     if (processing) {
       console.log('Scan blocked: processing');
@@ -201,7 +217,7 @@ export function QuickScanModal({ schoolId, onClose, onBookProcessed }: QuickScan
       console.log('Book found. Setting pending item. Current action:', action);
 
       const { data: currentLoans } = await supabase
-        .from('book_loans')
+        .from('student_books')
         .select('id, student_id, student:students(id, first_name, last_name, access_hash)')
         .eq('book_id', book.id)
         .is('returned_at', null);
@@ -352,7 +368,7 @@ export function QuickScanModal({ schoolId, onClose, onBookProcessed }: QuickScan
     try {
       const item = pendingItem.item;
       const isBook = pendingItem.type === 'book';
-      const table = isBook ? 'book_loans' : 'school_material_loans';
+      const table = isBook ? 'student_books' : 'school_material_loans';
 
       let loanId: string | null = null;
       let holder: { id: string; first_name: string; last_name: string } | null = null;
@@ -393,18 +409,12 @@ export function QuickScanModal({ schoolId, onClose, onBookProcessed }: QuickScan
 
       const { error: returnError } = await supabase
         .from(table)
-        .update({ returned_at: new Date().toISOString() })
+        .update(returnedFields(isBook))
         .eq('id', loanId);
 
       if (returnError) throw returnError;
 
-      const updateTable = isBook ? 'books' : 'school_materials';
-      const { error: updateError } = await supabase
-        .from(updateTable)
-        .update({ available_copies: item.available_copies + 1 })
-        .eq('id', item.id);
-
-      if (updateError) throw updateError;
+      await adjustStock(item, isBook, 1);
 
       const title = isBook ? (item as Book).title : (item as Material).name;
       const subtitle = isBook ? (item as Book).author : (item as Material).description;
@@ -450,9 +460,8 @@ export function QuickScanModal({ schoolId, onClose, onBookProcessed }: QuickScan
     try {
       const item = pendingItem.item;
       const isBook = pendingItem.type === 'book';
-      const table = isBook ? 'book_loans' : 'school_material_loans';
+      const table = isBook ? 'student_books' : 'school_material_loans';
       const idField = isBook ? 'book_id' : 'material_id';
-      const updateTable = isBook ? 'books' : 'school_materials';
 
       const title = isBook ? (item as Book).title : (item as Material).name;
       const subtitle = isBook ? (item as Book).author : (item as Material).description;
@@ -492,7 +501,7 @@ export function QuickScanModal({ schoolId, onClose, onBookProcessed }: QuickScan
         };
 
         if (isBook) {
-          loanData.school_id = schoolId;
+          loanData.status = 'current';
           loanData.borrowed_at = loanData.loaned_at;
           delete loanData.loaned_at;
         }
@@ -503,12 +512,7 @@ export function QuickScanModal({ schoolId, onClose, onBookProcessed }: QuickScan
 
         if (loanError) throw loanError;
 
-        const { error: updateError } = await supabase
-          .from(updateTable)
-          .update({ available_copies: item.available_copies - 1 })
-          .eq('id', item.id);
-
-        if (updateError) throw updateError;
+        await adjustStock(item, isBook, -1);
 
         const scannedItem: ScannedItem = {
           id: item.id,
@@ -553,17 +557,12 @@ export function QuickScanModal({ schoolId, onClose, onBookProcessed }: QuickScan
 
         const { error: returnError } = await supabase
           .from(table)
-          .update({ returned_at: new Date().toISOString() })
+          .update(returnedFields(isBook))
           .eq('id', loan.id);
 
         if (returnError) throw returnError;
 
-        const { error: updateError } = await supabase
-          .from(updateTable)
-          .update({ available_copies: item.available_copies + 1 })
-          .eq('id', item.id);
-
-        if (updateError) throw updateError;
+        await adjustStock(item, isBook, 1);
 
         const scannedItem: ScannedItem = {
           id: item.id,

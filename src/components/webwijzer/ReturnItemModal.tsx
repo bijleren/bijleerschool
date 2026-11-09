@@ -14,6 +14,7 @@ interface ReturnItemModalProps {
     photo_url?: string;
   };
   studentId: string;
+  accessHash: string;
   onClose: () => void;
   onComplete: () => void;
 }
@@ -25,7 +26,7 @@ const EMOTIONS = [
   { value: 'sad', label: 'Niet leuk', icon: Frown, color: 'text-blue-500' }
 ];
 
-export function ReturnItemModal({ item, studentId, onClose, onComplete }: ReturnItemModalProps) {
+export function ReturnItemModal({ item, studentId, accessHash, onClose, onComplete }: ReturnItemModalProps) {
   const [starRating, setStarRating] = useState(0);
   const [emotion, setEmotion] = useState<string>('');
   const [textFeedback, setTextFeedback] = useState('');
@@ -144,70 +145,19 @@ export function ReturnItemModal({ item, studentId, onClose, onComplete }: Return
         uploadedPhotoUrl = publicUrl;
       }
 
-      if (item.type === 'book') {
-        if (item.student_book_id) {
-          await supabase
-            .from('student_books')
-            .update({
-              returned_at: new Date().toISOString(),
-              status: 'returned'
-            })
-            .eq('id', item.student_book_id);
+      const { data, error: returnError } = await supabase.rpc('webwijzer_library_return', {
+        p_hash: accessHash,
+        p_type: item.type,
+        p_loan_id: item.type === 'book' ? item.student_book_id : item.material_loan_id,
+        p_rating: starRating || null,
+        p_emotion: emotion || null,
+        p_text: textFeedback || null,
+        p_audio_url: uploadedAudioUrl,
+        p_photo_url: uploadedPhotoUrl
+      });
 
-          const { data: bookData } = await supabase
-            .from('books')
-            .select('available_copies')
-            .eq('id', item.id)
-            .single();
-
-          if (bookData) {
-            await supabase
-              .from('books')
-              .update({ available_copies: bookData.available_copies + 1 })
-              .eq('id', item.id);
-          }
-
-          if (starRating > 0 || emotion || textFeedback || uploadedAudioUrl || uploadedPhotoUrl) {
-            await supabase
-              .from('book_reviews')
-              .upsert({
-                student_id: studentId,
-                book_id: item.id,
-                student_book_id: item.student_book_id,
-                rating: starRating || null,
-                emotion: emotion || null,
-                review_text: textFeedback || null,
-                audio_url: uploadedAudioUrl,
-                photo_url: uploadedPhotoUrl
-              });
-          }
-        }
-      } else {
-        if (item.material_loan_id) {
-          await supabase
-            .from('school_material_loans')
-            .update({ returned_at: new Date().toISOString() })
-            .eq('id', item.material_loan_id);
-
-          await supabase
-            .from('school_materials')
-            .update({ is_available: true })
-            .eq('id', item.id);
-
-          if (textFeedback || uploadedAudioUrl || uploadedPhotoUrl) {
-            await supabase
-              .from('material_feedback')
-              .insert({
-                material_loan_id: item.material_loan_id,
-                material_id: item.id,
-                student_id: studentId,
-                text_feedback: textFeedback || null,
-                audio_url: uploadedAudioUrl,
-                photo_url: uploadedPhotoUrl
-              });
-          }
-        }
-      }
+      if (returnError) throw returnError;
+      if ((data as { status: string }).status !== 'ok') throw new Error('Loan not found');
 
       onComplete();
     } catch (err) {
