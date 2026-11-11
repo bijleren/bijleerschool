@@ -149,13 +149,17 @@ a.vlink{color:inherit;text-decoration:underline;text-decoration-thickness:1px;te
 /* werkblad met de antwoorden van een leerling (leerkracht) */
 .ans{color:#1D4ED8;white-space:pre-wrap;border-bottom:1px solid var(--paper-line);padding:1.5mm 0 1mm;min-height:7.5mm}
 .ans-img{display:block;width:100%;height:auto;max-height:90mm;object-fit:contain;border-radius:6px}
-.frame .ans-img{max-height:none}
+/* tekeningen/screenshots in een vak: groot, maar altijd kleiner dan een A4-pagina (ook staande gsm-screenshots) */
+.frame .ans-img{max-height:120mm}
+.frames[style*="repeat(3"] .frame .ans-img,.frames[style*="1fr 1fr"] .frame .ans-img,.frames[style*="repeat(2"] .frame .ans-img{max-height:110mm}
 .box.on{background:#1D4ED8;border-color:#1D4ED8;position:relative}
 .box.on::after{content:"";position:absolute;left:3px;top:0;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .ans-diff ins{text-decoration:none;background:rgba(30,154,85,.2);color:#14532D}
 .p-student-break{break-before:page;height:0}
 .hosted-review .tabs,.hosted-review #btn-print{display:none!important}
 .frames{display:grid;gap:8px}
+/* kolommen nooit breder dan hun deel van de pagina (lange titels op één lijn duwden de rechterkolom buiten de marge) */
+.frames > *{min-width:0}
 .ptable{width:100%;border-collapse:collapse;font-size:10pt}
 .ptable th,.ptable td{border:1px solid var(--paper-line);padding:4px 6px;text-align:left;vertical-align:top}
 .ptable th{background:var(--paper-soft)}
