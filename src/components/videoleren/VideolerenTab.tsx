@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clapperboard, RefreshCw, Plus, Pencil, Share2, Lock, Unlock, Trash2, BarChart3, X, Search, Users, User } from 'lucide-react';
+import { Clapperboard, RefreshCw, Plus, Pencil, Share2, Lock, Unlock, Trash2, BarChart3, Eye, X, Search, Users, User } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '../ui/Button';
@@ -61,6 +61,7 @@ export function VideolerenTab({ focusSchool }: VideolerenTabProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [sharing, setSharing] = useState<VideoTask | null>(null);
   const [progressFor, setProgressFor] = useState<VideoTask | null>(null);
+  const [previewing, setPreviewing] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -120,6 +121,9 @@ export function VideolerenTab({ focusSchool }: VideolerenTabProps) {
 
   if (editing) {
     return <VideolerenFrame mode="teacher" taskId={editing} onClose={() => { setEditing(null); load(); }} />;
+  }
+  if (previewing) {
+    return <VideolerenFrame mode="preview" taskId={previewing} onClose={() => setPreviewing(null)} />;
   }
   if (progressFor) {
     return <VideolerenProgress task={progressFor} onBack={() => setProgressFor(null)} />;
@@ -200,6 +204,7 @@ export function VideolerenTab({ focusSchool }: VideolerenTabProps) {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" onClick={() => setEditing(t.id)}><Pencil className="w-4 h-4 mr-1" />Bewerken</Button>
+                  <Button size="sm" variant="secondary" onClick={() => setPreviewing(t.id)} title="Bekijk de taak zoals een leerling ze ziet. Er wordt niets bewaard."><Eye className="w-4 h-4 mr-1" />Bekijk als leerling</Button>
                   <Button size="sm" variant="secondary" onClick={() => setSharing(t)}><Share2 className="w-4 h-4 mr-1" />{st === 'concept' ? 'Delen' : st === 'afgesloten' ? 'Heropenen' : 'Delen en deadline'}</Button>
                   {st !== 'concept' && <Button size="sm" variant="secondary" onClick={() => setProgressFor(t)}><BarChart3 className="w-4 h-4 mr-1" />Voortgang</Button>}
                   {st === 'actief' && <Button size="sm" variant="ghost" onClick={() => closeNow(t)}><Lock className="w-4 h-4 mr-1" />Nu afsluiten</Button>}

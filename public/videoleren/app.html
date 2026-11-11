@@ -100,6 +100,18 @@ textarea{resize:vertical;min-height:70px;line-height:1.45}
 
 /* ---------- papier ---------- */
 .paper-wrap{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:16px}
+.pdf-paper{width:186mm!important;max-width:none!important;padding:0!important;box-shadow:none!important;border-radius:0!important;margin:0!important}
+/* de notitiemarge naast de tekst als echte lijn (de verloop-achtergrond wordt in de pdf een grijs vlak) */
+.pdf-paper .p-text .tx.marg{background:none}
+/* lijstnummers en bolletjes zelf tekenen (de pdf-maker zet ze anders boven de tekst) */
+.pdf-paper ol{list-style:none;counter-reset:pli;padding-left:6mm}
+.pdf-paper ol > li{counter-increment:pli;position:relative}
+.pdf-paper ol > li::before{content:counter(pli) ".";position:absolute;left:-6mm}
+.pdf-paper ul{list-style:none;padding-left:6mm}
+.pdf-paper ul > li{position:relative}
+.pdf-paper ul > li::before{content:"•";position:absolute;left:-4.5mm}
+.pdf-paper .p-text .tx.marg::after{content:"";position:absolute;top:0;bottom:0;right:34mm;border-left:1px solid var(--paper-line)}
+.preview-banner{margin:0 auto 12px;max-width:1200px;padding:10px 14px;border-radius:12px;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;font-size:.95rem}
 .paper-tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:100%;text-align:center}
 .paper{width:min(210mm,100%);min-width:0;overflow-wrap:anywhere;background:var(--paper);color:var(--paper-ink);padding:14mm 15mm;box-shadow:0 2px 14px rgba(0,0,0,.14);border-radius:4px;
   font-family:var(--pf,"Andika"),"Atkinson Hyperlegible",Verdana,sans-serif;font-size:11.5pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact;color-scheme:light}
@@ -660,7 +672,7 @@ let studentOnly = false;
 let pKey = '';
 
 function loadProgress() {
-  if (HOST?.mode === 'student' && P) return; // komt uit bijleer.school
+  if ((HOST?.mode === 'student' || HOST?.mode === 'preview') && P) return; // komt uit bijleer.school
   const k = 'stw-prog-' + hashStr(S.title + '|' + S.html);
   if (P && k === pKey) return;
   pKey = k;
@@ -668,7 +680,7 @@ function loadProgress() {
   P.w ||= {}; P.done ||= {};
 }
 const saveLocal = debounce(() => { if (!store.set(pKey, P)) toast('Je werk kon niet bewaard worden in deze browser. Druk het af of bewaar het als pdf.'); }, 400);
-const saveProg = () => { if (HOST?.mode === 'student') syncStudentSoon(); else saveLocal(); };
+const saveProg = () => { if (HOST?.mode === 'preview') return; if (HOST?.mode === 'student') syncStudentSoon(); else saveLocal(); };
 const W = id => (P.w[id] ||= {});
 const saveState = debounce(() => { if (HOST?.mode === 'teacher') saveTaskSoon(); else if (!studentOnly) store.set('stw-state', S); }, 300);
 
@@ -2229,8 +2241,27 @@ async function hostInit() {
     REVIEW = ids.filter(id => names[id]).map(id => { const mine = (pr.data || []).filter(r => r.student_id === id && r.werkvorm !== 'kijken');
       return {name: names[id], urls, w: Object.fromEntries(mine.map(r => [r.werkvorm, r.data || {}])), done: Object.fromEntries(mine.map(r => [r.werkvorm, r.status === 'klaar']))}; });
     $('#btn-view').hidden = true;
+    const dl = el('button', {class:'btn', id:'btn-pdfzip'}, REVIEW.length > 1 ? `Download als ZIP: ${REVIEW.length} pdf's, één per leerling` : 'Download als pdf');
+    const dlStat = el('span', {class:'hint', role:'status', style:'margin:0;align-self:center'});
+    dl.onclick = () => downloadPdfs(dl, dlStat);
+    $('#btn-print2').after(dl, dlStat);
     $('#btn-print2').textContent = REVIEW.length > 1 ? `Alle ${REVIEW.length} werkbladen afdrukken of als pdf bewaren` : 'Afdrukken of bewaren als pdf';
     go('paper');
+    return;
+  }
+
+  if (HOST.mode === 'preview') {
+    // Leerkracht: de taak zien zoals een leerling ze ziet. Niets wordt bewaard.
+    const {data: t, error} = await sb.from('videoleren_tasks').select('*, videoleren_task_werkvormen(*)').eq('id', HOST.taskId).single();
+    if (error || !t) { document.body.innerHTML = '<p style="padding:24px">Deze taak kon niet geladen worden.</p><p style="padding:0 24px"><button id="vl-back" class="btn primary">Terug</button></p>'; $('#vl-back').onclick = () => HOST.onClose?.(); return; }
+    HOST.shareCode = t.share_code;
+    S = stateFromTask(t, t.videoleren_task_werkvormen || []);
+    P = {naam: '', done: {}, w: {}};
+    studentOnly = true;
+    for (const id of ['tab-build', 'btn-print']) $('#' + id).hidden = true;
+    $('main').prepend(el('div', {class:'preview-banner', role:'note'}, el('b', {}, 'Voorbeeld als leerling. '), 'Zo ziet een leerling deze taak. Je kan alles uitproberen, maar niets wordt bewaard.'));
+    bindBuilder();
+    go(videoSrc() ? 'watch' : 'practice');
     return;
   }
 
@@ -2265,6 +2296,128 @@ async function hostInit() {
   for (const id of ['tab-build', 'btn-print']) $('#' + id).hidden = true;
   bindBuilder();
   go(videoSrc() ? 'watch' : 'practice');
+}
+
+/* ================= pdf per leerling (leerkracht, review) =================
+   Elke leerling een eigen pdf met eigen paginanummers, samen in een zip.
+   De pagina wordt per blok gefotografeerd (html2canvas) en over A4-pagina's verdeeld,
+   met sneden tussen rijen, alinea's en vakken, nooit door een rij heen. */
+const PDF_LIBS = [
+  'https://cdn.jsdelivr.net/npm/html2canvas-pro@1.5.8/dist/html2canvas-pro.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
+];
+let pdfLibs = null;
+function loadPdfLibs() {
+  return pdfLibs ||= Promise.all(PDF_LIBS.map(src => new Promise((ok, fail) => {
+    const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => fail(new Error('lib')); document.head.append(sc);
+  })));
+}
+const PDF = {w: 210, h: 297, left: 12, top: 12, bottom: 16, cw: 186};
+PDF.ch = PDF.h - PDF.top - PDF.bottom;
+const PX_MM = 96 / 25.4, PDF_SCALE = 2;
+
+// Mogelijke sneden binnen een blok (in css-px vanaf de bovenkant van het blok).
+function cutPoints(block) {
+  const top = block.getBoundingClientRect().top, pts = new Set();
+  const sel = ':scope > *, .frames > *, tr, .tx > *, .tx li, .readtext > *, :scope > div > *';
+  for (const e of block.querySelectorAll(sel)) {
+    if (e.closest('tr') && e.tagName !== 'TR') continue;
+    if (e.closest('.frame')) continue;
+    if (e.previousElementSibling?.matches('.head, h2, h3, thead')) continue;
+    if (e.tagName === 'TR' && (e.parentElement.tagName === 'THEAD' || !e.previousElementSibling)) continue;
+    const y = e.getBoundingClientRect().top - top;
+    // Kop + opdracht van een taak nooit alleen onderaan een pagina laten staan.
+    if (y > (block.matches('.p-sec') ? 24 * PX_MM : 4)) pts.add(Math.round(y));
+  }
+  return [...pts].sort((a, b) => a - b);
+}
+// Zoek een witte pixelrij (tussen twee tekstregels) net boven de grens.
+function whiteRow(cv, yMax, yMin) {
+  const ctx = cv.getContext('2d', {willReadFrequently: true});
+  for (let y = Math.floor(yMax); y > yMin; y--) {
+    const d = ctx.getImageData(0, y, cv.width, 1).data; let ok = true;
+    for (let i = 0; i < d.length; i += 16) if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) { ok = false; break; }
+    if (ok) return y;
+  }
+  return yMax;
+}
+async function studentPdf(r) {
+  const {jsPDF} = window.jspdf;
+  const wrap = el('div', {style:'position:fixed;left:-30000px;top:0;width:186mm;background:#fff'});
+  const art = el('article', {class:'paper pdf-paper'}); art.style.setProperty('--pf', `"${S.layout.font}"`);
+  wrap.append(art); document.body.append(wrap);
+  REV = r; art.innerHTML = paperHtml(); REV = null; linkVideo(art);
+  await Promise.all([...art.querySelectorAll('img')].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok; })));
+  await document.fonts?.ready;
+  const pdf = new jsPDF({unit: 'mm', format: 'a4'});
+  let y = 0, first = true, prevBottom = null;
+  try {
+    for (const block of [...art.children]) {
+      const rect = block.getBoundingClientRect(); if (!rect.height) continue;
+      const gap = prevBottom == null ? 0 : Math.max(0, rect.top - prevBottom) / PX_MM; prevBottom = rect.bottom;
+      const cv = await html2canvas(block, {scale: PDF_SCALE, useCORS: true, backgroundColor: '#ffffff', logging: false});
+      const pxPerMm = cv.width / (rect.width / PX_MM);
+      const pts = cutPoints(block).map(v => v * PDF_SCALE);
+      let sy = 0; const total = cv.height;
+      y += first ? 0 : gap;
+      // Een kort blok dat niet meer past (of een kop): eerst naar een nieuwe pagina.
+      const hMm = total / pxPerMm;
+      if (!first && y > 0 && hMm > PDF.ch - y && (hMm <= PDF.ch * 0.45 || block.matches('h1,h2,.p-name'))) { pdf.addPage(); y = 0; }
+      while (sy < total) {
+        const room = (PDF.ch - y) * pxPerMm;
+        let ey = Math.min(total, sy + room);
+        if (ey < total) {
+          const c = pts.filter(v => v > sy + 20 && v <= ey).pop();
+          // Snijd tussen rijen/vakken/alinea's. Geen goede plek? Dan naar een nieuwe pagina,
+          // en alleen bij een blok dat zelf hoger is dan een pagina tussen twee tekstregels.
+          if (c) ey = c;
+          else if (y > 0) { pdf.addPage(); y = 0; continue; }
+          else ey = whiteRow(cv, ey, sy + room * 0.6);
+        }
+        const part = document.createElement('canvas'); part.width = cv.width; part.height = Math.max(1, Math.round(ey - sy));
+        part.getContext('2d').drawImage(cv, 0, sy, cv.width, part.height, 0, 0, cv.width, part.height);
+        const h = part.height / pxPerMm;
+        pdf.addImage(part.toDataURL('image/jpeg', 0.9), 'JPEG', PDF.left, PDF.top + y, PDF.cw, h);
+        y += h; sy = ey; first = false;
+        if (sy < total) { pdf.addPage(); y = 0; }
+      }
+    }
+  } finally { wrap.remove(); }
+  const n = pdf.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    pdf.setPage(i); pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8.5); pdf.setTextColor(68);
+    pdf.text(String(S.title || 'Werkblad').slice(0, 70), PDF.left, PDF.h - 7);
+    pdf.text(`${r.name} · pagina ${i} van ${n}`, PDF.w / 2, PDF.h - 7, {align: 'center'});
+    try { pdf.addImage(LOGO_PNG, 'PNG', PDF.w - PDF.left - 24, PDF.h - 11.5, 24, 6.66); } catch {}
+  }
+  return pdf.output('blob');
+}
+const fileSafe = t => String(t || '').normalize('NFKD').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, ' ').slice(0, 60) || 'werkblad';
+async function downloadPdfs(btn, stat) {
+  btn.disabled = true;
+  try {
+    stat.textContent = 'Even geduld, de pdf-maker wordt geladen…';
+    await loadPdfLibs();
+    const save = (blob, name) => { const a = el('a', {href: URL.createObjectURL(blob), download: name}); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); };
+    if (REVIEW.length === 1) {
+      stat.textContent = 'De pdf wordt gemaakt…';
+      save(await studentPdf(REVIEW[0]), `${fileSafe(REVIEW[0].name)} - ${fileSafe(S.title)}.pdf`);
+    } else {
+      const zip = new JSZip(), used = new Set();
+      for (const [i, r] of REVIEW.entries()) {
+        stat.textContent = `Pdf ${i + 1} van ${REVIEW.length}: ${r.name}…`;
+        let name = fileSafe(r.name); while (used.has(name)) name += ' (2)'; used.add(name);
+        zip.file(`${name}.pdf`, await studentPdf(r));
+      }
+      stat.textContent = 'De zip wordt gemaakt…';
+      save(await zip.generateAsync({type: 'blob'}), `${fileSafe(S.title)} - werkbladen.zip`);
+    }
+    stat.textContent = 'Klaar ✓ Kijk bij je downloads.';
+  } catch (e) {
+    console.error(e);
+    stat.textContent = e?.message === 'lib' ? 'De pdf-maker kon niet laden. Controleer je internetverbinding.' : 'Er ging iets mis bij het maken van de pdf. Gebruik "Afdrukken" en kies "Opslaan als pdf".';
+  } finally { btn.disabled = false; }
 }
 
 /* ================= weergave (niet bewaard) =================

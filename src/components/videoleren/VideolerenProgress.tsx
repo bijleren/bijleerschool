@@ -7,6 +7,7 @@ import type { VideoTask } from './VideolerenTab';
 import { taskState } from './VideolerenTab';
 import { Answer, type AnswerFile } from './VideolerenAnswers';
 import { VideolerenFrame } from './VideolerenFrame';
+import { VideolerenDiscuss } from './VideolerenDiscuss';
 
 const WV: Record<string, string> = {
   A: 'Tekst inlezen', B: 'Moeilijke woorden', C: 'Voice-over', D: 'Woordenlijst', E: 'Dicteerfunctie',
@@ -47,7 +48,7 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
   const [rows, setRows] = useState<ProgressRow[]>([]);
   const [words, setWords] = useState<string[]>([]);
   const [version, setVersion] = useState<number>(1);
-  const [tab, setTab] = useState<'overzicht' | 'antwoorden' | 'ingeleverd' | 'woorden'>('overzicht');
+  const [tab, setTab] = useState<'overzicht' | 'antwoorden' | 'bespreken' | 'ingeleverd' | 'woorden'>('overzicht');
   const [wvSel, setWvSel] = useState<string>('');
   const [stuSel, setStuSel] = useState<string>('');
   const [printFor, setPrintFor] = useState<string[] | null>(null);
@@ -138,9 +139,9 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
           </p>
         </div>
         <div className="inline-flex rounded-xl border border-line bg-white p-1">
-          {(['overzicht', 'antwoorden', 'ingeleverd', 'woorden'] as const).map(t => (
+          {(['overzicht', 'antwoorden', 'bespreken', 'ingeleverd', 'woorden'] as const).map(t => (
             <button key={t} onClick={() => setTab(t)} className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${tab === t ? 'bg-brand text-white' : 'text-gray-600'}`}>
-              {t === 'overzicht' ? 'Overzicht' : t === 'antwoorden' ? 'Antwoorden' : t === 'ingeleverd' ? 'Ingeleverd' : 'Moeilijke woorden'}
+              {t === 'overzicht' ? 'Overzicht' : t === 'antwoorden' ? 'Antwoorden' : t === 'bespreken' ? 'Klasbespreking' : t === 'ingeleverd' ? 'Ingeleverd' : 'Moeilijke woorden'}
             </button>
           ))}
         </div>
@@ -226,6 +227,8 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
           })}
           {students.length === 0 && <p className="text-gray-500 py-6 text-center bg-white border border-line rounded-2xl">Deze taak is nog met niemand gedeeld.</p>}
         </div>
+      ) : tab === 'bespreken' ? (
+        <VideolerenDiscuss letters={letters} names={WV} rows={rows} students={students} files={fileMap} words={words} />
       ) : tab === 'ingeleverd' ? (
         <div className="space-y-3">
           <p className="text-sm text-gray-500">Opnames, tekeningen en screenshots die leerlingen in de app maakten, en de links naar hun schermopnames (Voice-over en Nieuwslezer).</p>

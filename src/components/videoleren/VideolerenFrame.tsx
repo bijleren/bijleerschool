@@ -14,6 +14,8 @@ type HostProps =
   | { mode: 'teacher'; taskId: string; onClose: () => void; onSaved?: () => void }
   // Read-only worksheet with what these students filled in digitally (printable).
   | { mode: 'review'; taskId: string; studentIds: string[]; onClose: () => void }
+  // The task exactly as a student sees it; nothing is saved.
+  | { mode: 'preview'; taskId: string; onClose: () => void }
   | { mode: 'student'; hash: string; taskId?: string; shareCode?: string; onClose: () => void };
 
 declare global {
@@ -61,7 +63,7 @@ export function VideolerenFrame(props: HostProps) {
     return () => window.removeEventListener('resize', fit);
   }, [props.mode]);
 
-  const key = props.mode === 'teacher' ? props.taskId : props.mode === 'review' ? `${props.taskId}:${props.studentIds.join(',')}` : `${props.taskId ?? props.shareCode}`;
+  const key = props.mode === 'teacher' ? props.taskId : props.mode === 'review' ? `${props.taskId}:${props.studentIds.join(',')}` : props.mode === 'preview' ? `preview:${props.taskId}` : `${props.taskId ?? props.shareCode}`;
   const frame = <iframe key={key} src="/videoleren/app.html" title="Videoleren" className="w-full h-full border-0 block" allow={ALLOW} />;
 
   if (props.mode !== 'student') {
