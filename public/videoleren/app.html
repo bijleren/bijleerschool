@@ -925,7 +925,7 @@ const bx = '<span class="box"></span>';
 
 const PAPER = {
   A: () => `<ol><li>Lees de tekst eerst 2 keer zacht voor jezelf.</li><li>Lees de tekst hardop en neem jezelf op met de oefenapp (taak A) of een dictafoon.</li><li>Bewaar je opname als MP3 met je naam in de bestandsnaam en lever ze in.</li></ol>
-    <p class="small" style="margin:4px 0"><b>Tip:</b> lees mee met de video. Zet de video in je koptelefoon, zodat je het geluid niet mee opneemt. Of laat de tekst eerst voorlezen door voorleessoftware.</p>
+    <p class="small" style="margin:4px 0"><b>Tip:</b> lees mee met de video. Zet het geluid van de video in je koptelefoon, zodat je het geluid niet mee opneemt.</p>
     <div class="pill-row small"><span>${bx} Ik las duidelijk en niet te snel</span><span>${bx} Ik las met intonatie</span><span>${bx} Ik stopte bij punten en komma's</span><span>${bx} MP3 ingeleverd</span></div>`,
   B: () => `<p>Lees de tekst. Markeer moeilijke woorden in de tekst met deze kleuren:</p>
     <div class="legend"><span><i class="sw" style="background:#7FA9F5"></i><b>Blauw</b>: ik begrijp het woord niet</span><span><i class="sw" style="background:#7FD1A2"></i><b>Groen</b>: ik kan het niet goed lezen</span><span><i class="sw" style="background:#F09891"></i><b>Rood</b>: ik kan het niet juist spellen</span></div>
@@ -1272,7 +1272,7 @@ const PRACTICE = {
   A(body, ctx) {
     const o = W('A');
     body.append(el('ol', {class:'steps'}, el('li', {}, 'Lees de tekst eerst 2 keer zacht voor jezelf.'), el('li', {}, 'Klik op "Opname starten" en lees de tekst hardop voor.'), el('li', {}, 'Klik op "Stoppen". Luister naar jezelf. Tevreden? Download de MP3 en lever ze in.'), el('li', {}, 'Maakte je de opname al op een andere manier? Klik op "MP3-bestand uploaden".')));
-    body.append(el('p', {class:'warnbox', style:'border-left-color:var(--accent)'}, el('b', {}, 'Tip: '), 'lees mee met de video. Zet de video in je koptelefoon, zodat je het geluid niet mee opneemt. Of laat de tekst eerst voorlezen met voorleessoftware ', el('button', {class:'btn small', style:'margin-left:4px', onclick: () => speak(plainText(ctx.blocks))}, 'Lees de tekst voor'), ' ', el('button', {class:'btn small', onclick: () => speechSynthesis?.cancel()}, 'Stop')));
+    body.append(el('p', {class:'warnbox', style:'border-left-color:var(--accent)'}, el('b', {}, 'Tip: '), 'lees mee met de video. Zet het geluid van de video in je koptelefoon, zodat je het geluid niet mee opneemt.'));
     const status = el('span', {class:'meta', role:'status'});
     const out = el('div', {class:'tools'});
     const btn = el('button', {class:'btn primary'}, 'Opname starten');
