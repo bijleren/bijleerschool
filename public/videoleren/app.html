@@ -610,7 +610,7 @@ const WV = [
   {id:'B', t:'Moeilijke woorden markeren', d:'Blauw = begrijp ik niet · Groen = kan ik niet goed lezen · Rood = kan ik niet spellen.', proof:'In de tekst'},
   {id:'C', t:'Voice-over van de video', d:'Video trager, geluid uit, zelf de tekst inspreken. Neem je scherm op met micro.', proof:'Schermopname'},
   {id:'D', t:'Verklarende woordenlijst', d:'De blauwe woorden: betekenis typen, foto zoeken en een eigen schets.', dFn: () => `Minstens ${+S.opt.minWoorden || 5} blauwe woorden: betekenis typen, foto zoeken en een eigen schets.`, proof:'Woordenlijst'},
-  {id:'E', t:'Lezen met dicteerfunctie', d:'Je ziet een zin, je zegt hem na. De computer luistert mee.', proof:'Score'},
+  {id:'E', t:'Lezen met dicteerfunctie', d:'Je ziet een zin, je zegt hem na. De app luistert mee.', proof:'Score'},
   {id:'F', t:'Tekst uittekenen', d:'Teken wat er in de tekst gebeurt, als een strip of schema.', proof:'Tekening'},
   {id:'G', t:'Samenvatten in screenshots', d:'Neem screenshots van de video en schrijf 2 zinnen per screenshot.', proof:'Screenshots'},
   {id:'H', t:'Interview', d:'Bedenk 5 vragen over de tekst, interview een klasgenoot en typ het uit.', proof:'Getypt'},
@@ -951,7 +951,7 @@ const PAPER = {
   D: () => `<p>Neem je <b>blauwe woorden</b> en verklaar er <b>minstens ${+S.opt.minWoorden || 5}</b>. Zoek de betekenis, schrijf ze in je eigen woorden en maak een schets. Heb je minder blauwe woorden? Kies dan zelf moeilijke woorden uit de tekst. In de oefenapp kan je er ook een foto bij zetten.</p>
     <table class="ptable"><tr><th style="width:24%">Woord</th><th>Betekenis in mijn eigen woorden</th><th style="width:30%">Schets</th></tr>
     ${Array.from({length: Math.max(5, +S.opt.minWoorden || 5)}, () => `<tr><td style="height:24mm"></td><td>${lines(2, 's')}</td><td></td></tr>`).join('')}</table>`,
-  E: (b) => `<ol><li>Open de oefenapp, taak E. Je ziet telkens één zin.</li><li>Lees de zin luidop. De computer luistert en kleurt de woorden die hij juist hoorde groen.</li><li>Lukt een zin niet? Luister naar het voorbeeld en probeer opnieuw.</li></ol>
+  E: (b) => `<ol><li>Open de oefenapp, taak E. Je ziet telkens één zin.</li><li>Lees de zin luidop. De app luistert en kleurt de woorden die ze juist hoorde groen.</li><li>Lukt een zin niet? Luister naar het voorbeeld en probeer opnieuw.</li></ol>
     <p>Zinnen in één keer helemaal juist: ______ van ${sentencesOf(b).length}</p><p class="small">Deze zin vond ik het moeilijkst:</p>${lines(2)}`,
   F: (b) => {
     const paras = (b || []).filter(x => x.type !== 'h');
@@ -1476,7 +1476,7 @@ const PRACTICE = {
       rec.start();
     };
     const nav = d => { k = Math.max(0, Math.min(sents.length - 1, k + d)); o.at = k; saveProg(); heard.textContent = ''; show(); };
-    body.append(el('p', {}, 'Lees de zin luidop. Woorden die de computer juist hoort worden groen. Lukt het niet? Klik op "Voorbeeld".'),
+    body.append(el('p', {}, 'Lees de zin luidop. Woorden die de app juist hoort, worden groen. Lukt het niet? Klik op "Voorbeeld".'),
       box, heard,
       el('div', {class:'tools'}, el('button', {class:'btn', onclick: () => nav(-1)}, '← Vorige'), listen, el('button', {class:'btn', onclick: () => speak(sents[k])}, 'Voorbeeld'), el('button', {class:'btn', onclick: () => nav(1)}, 'Volgende →')), info);
     if (!SR) body.append(el('p', {class:'warnbox'}, noSrText()));
@@ -1679,7 +1679,7 @@ function openTest() {
     if (!('speechSynthesis' in window)) { ttsRes.innerHTML = '<span class="bad">Voorlezen werkt niet in deze browser.</span>'; return; }
     speak('Hallo! Hoor je mij goed? Dan werkt het voorlezen.');
     const v = nlVoice();
-    ttsRes.innerHTML = v ? `<span class="ok">✓</span> Nederlandse stem gevonden: ${esc(v.name)}. Hoor je niets? Zet het geluid van je computer luider.`
+    ttsRes.innerHTML = v ? `<span class="ok">✓</span> Nederlandse stem gevonden: ${esc(v.name)}. Hoor je niets? Zet het geluid van je toestel luider.`
       : '<span class="bad">Geen Nederlandse stem gevonden.</span> Het voorlezen kan raar klinken. Gebruik Chrome of Edge.';
   };
   // micro
@@ -1700,7 +1700,7 @@ function openTest() {
       meter.firstChild.style.width = Math.min(100, m / 64 * 100) + '%'; if (stream) raf = requestAnimationFrame(loop); else ac.close(); };
     loop();
     micRes.innerHTML = 'Zeg luidop: <b>"Ik ben klaar om te lezen."</b> Het groene balkje moet bewegen als je praat.';
-    setTimeout(() => { if (stream && peak < 6) micRes.innerHTML = '<span class="bad">Ik hoor bijna niets.</span> Kies een andere micro in de instellingen van je computer, of praat dichter bij de micro.'; }, 6000);
+    setTimeout(() => { if (stream && peak < 6) micRes.innerHTML = '<span class="bad">Ik hoor bijna niets.</span> Kies een andere micro in de instellingen van je toestel, of praat dichter bij de micro.'; }, 6000);
     if (SR) {
       rec = new SR(); rec.lang = 'nl-BE'; rec.interimResults = true;
       rec.onresult = e => { let t = ''; for (const r of e.results) t += r[0].transcript + ' '; heard.textContent = '"' + t.trim() + '"';
