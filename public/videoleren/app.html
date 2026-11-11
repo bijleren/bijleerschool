@@ -108,6 +108,9 @@ textarea{resize:vertical;min-height:70px;line-height:1.45}
 .p-name{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:14px;font-size:10.5pt;border-bottom:2px solid var(--paper-ink);padding-bottom:6px;align-items:end}
 .p-name > div:not(.p-dig){border-bottom:1px solid var(--paper-line);padding-bottom:2px}
 .p-dig{display:grid;justify-items:center;gap:1px;font-size:8.5pt;line-height:1.1}
+a.vlink{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
+.p-dig.ww{grid-template-columns:auto 30mm;justify-items:start;align-items:center;column-gap:6px}
+.p-dig.ww .qr{grid-row:span 2}
 .p-dig .qr{width:19mm;height:19mm}.p-dig .qr svg{width:100%;height:100%;display:block}
 .p-video{display:flex;gap:14px;align-items:center;border:1.5px solid var(--paper-ink);border-radius:10px;padding:10px 12px;margin-bottom:14px}
 .p-video .qr{flex:none;width:86px;height:86px}
@@ -203,6 +206,15 @@ textarea{resize:vertical;min-height:70px;line-height:1.45}
 .mk-red{background:var(--mk-red-bg);box-shadow:inset 0 -2px 0 var(--mk-red)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;display:grid;gap:12px;min-width:0;scroll-margin-top:80px}
 .card-h{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.step1 .vidbox{max-width:860px}
+.step-badge{display:inline-grid;place-items:center;min-width:30px;height:30px;padding:0 8px;border-radius:9px;background:var(--accent);color:#fff;font-weight:800}
+dialog.testdlg{border:0;border-radius:16px;padding:20px 22px;max-width:min(520px,calc(100vw - 32px));width:100%;background:var(--panel);color:inherit;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+dialog.testdlg::backdrop{background:rgba(0,0,0,.35)}
+.testdlg h2{margin:0 0 4px;font-size:1.25rem}
+.testdlg section{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+.testdlg .ok{color:var(--ok);font-weight:700}.testdlg .bad{color:#B42318;font-weight:700}
+.meter{height:12px;border-radius:999px;background:var(--bg);overflow:hidden;border:1px solid var(--line)}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s linear}
 .card-h h2{font-size:1.25rem;flex:1;min-width:0}
 .card-h .letter{width:34px;height:34px;background:var(--accent);color:var(--accent-ink);font-size:1.05rem}
 .card.done{border-color:var(--ok)}
@@ -1035,6 +1047,24 @@ function markedTextHtml(b) {
   return root.innerHTML;
 }
 
+/* "de video" / "Bekijk de video" overal klikbaar naar de video van de taak (niet in de tekst zelf of in antwoorden) */
+const VLINK_SKIP = 'a,button,textarea,input,select,option,script,style,.p-text,.readtext,.ans,.prompter,.diffview,.sentence,svg';
+function linkVideo(root) {
+  const url = (S.url || '').trim(); if (!root || !/^https?:\/\//i.test(url)) return;
+  const re = /(bekijk de video|de video)(?![\p{L}-])/giu, nodes = [];
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => { re.lastIndex = 0; return re.test(n.data) && !n.parentElement?.closest(VLINK_SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT; }});
+  while (tw.nextNode()) nodes.push(tw.currentNode);
+  for (const n of nodes) {
+    re.lastIndex = 0; const frag = document.createDocumentFragment(); let at = 0, m;
+    while ((m = re.exec(n.data))) {
+      frag.append(n.data.slice(at, m.index));
+      const a = document.createElement('a'); a.className = 'vlink'; a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = m[0];
+      frag.append(a); at = m.index + m[0].length;
+    }
+    frag.append(n.data.slice(at)); n.replaceWith(frag);
+  }
+}
+
 function renderPaper() {
   // titel onderaan elke afgedrukte pagina
   let ps = $('#print-title-style'); if (!ps) { ps = el('style', {id:'print-title-style'}); document.head.append(ps); }
@@ -1061,12 +1091,15 @@ function renderPaper() {
     if (!first || t.tHead || !first.querySelector('th')) return;
     const th = t.createTHead(); th.append(first);
   });
+  linkVideo(p);
 }
 function paperHtml() {
   const L = S.layout, b = getBlocks(S.html), list = chosen();
   const qr = qrSvg(S.url), qrIn = qrSvg(inleverUrl());
   const minK = +S.minKeuze || 0, nK = list.filter(w => S.sel[w.id] === 'keuze').length;
-  let html = `<div class="p-name"><div>Naam:${REV ? ` <b class="ans" style="display:inline;border:0">${esc(REV.name)}</b>` : ''}</div><div>Klas: ${esc(S.klas)}</div><div>Datum:</div>${qrIn ? `<div class="p-dig" title="${esc(inleverUrl())}"><div class="qr">${qrIn}</div><b>Digitaal</b></div>` : ''}</div>
+  let html = `<div class="p-name"><div>Naam:${REV ? ` <b class="ans" style="display:inline;border:0">${esc(REV.name)}</b>` : ''}</div><div>Klas: ${esc(S.klas)}</div><div>Datum:</div>${qrIn ? (HOST?.shareCode
+      ? `<div class="p-dig ww" title="${esc(inleverUrl())}"><div class="qr">${qrIn}</div><b>Digitaal</b><span>Scan de code of open de taak in je <b>WebWijzer</b>.</span></div>`
+      : `<div class="p-dig" title="${esc(inleverUrl())}"><div class="qr">${qrIn}</div><b>Digitaal</b></div>`) : ''}</div>
     <h1>${esc(S.title || 'Werkblad bij de video')}</h1>
     <div class="p-video">${qr ? `<div class="qr">${qr}</div>` : ''}<div><b>Bekijk de video</b>${qr ? ' (scan de QR-code)' : ''}<div class="url">${esc(S.url)}</div>${S.intro ? `<div style="margin-top:4px">${esc(S.intro)}</div>` : ''}</div></div>
     ${S.info && S.info.trim() && S.infoPaper !== false ? `<div class="p-info"><b>Info van je leerkracht</b>${infoHtml(S.info)}</div>` : ''}`;
@@ -1573,6 +1606,86 @@ const PRACTICE = {
   }
 };
 
+/* -- browsercontrole en test van micro en voorlezen (leerling) -- */
+function browserInfo() {
+  const ua = navigator.userAgent, brands = (navigator.userAgentData?.brands || []).map(b => b.brand);
+  const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const edge = brands.includes('Microsoft Edge') || /Edg\//.test(ua);
+  const chrome = brands.includes('Google Chrome') || (/Chrome\//.test(ua) && !/Edg\/|OPR\/|SamsungBrowser|Brave|YaBrowser|Vivaldi/.test(ua) && !brands.includes('Brave'));
+  return {ok: !ios && (chrome || edge), ios, name: edge ? 'Microsoft Edge' : chrome ? 'Google Chrome' : ''};
+}
+function browserWarning() {
+  const b = browserInfo(); if (b.ok) return null;
+  return el('p', {class:'warnbox no-print', role:'alert'}, el('b', {}, 'Gebruik Google Chrome of Microsoft Edge. '),
+    b.ios ? 'Op een iPad of iPhone werken de micro-opdrachten en de spraakherkenning niet goed. Werk liever op een computer of Chromebook.'
+      : 'In deze browser werken voorlezen, de micro en de spraakherkenning misschien niet. Open deze taak in Chrome of Edge.');
+}
+let testDlg = null;
+function openTest() {
+  testDlg?.remove();
+  const b = browserInfo(), SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let stream = null, raf = 0, rec = null;
+  const stopMic = () => { cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); stream = null; try { rec?.abort(); } catch {} rec = null; };
+  // voorlezen
+  const ttsRes = el('div', {class:'meta', role:'status'});
+  const ttsBtn = el('button', {class:'btn primary'}, '🔊 Lees iets voor');
+  ttsBtn.onclick = () => {
+    if (!('speechSynthesis' in window)) { ttsRes.innerHTML = '<span class="bad">Voorlezen werkt niet in deze browser.</span>'; return; }
+    speak('Hallo! Hoor je mij goed? Dan werkt het voorlezen.');
+    const v = nlVoice();
+    ttsRes.innerHTML = v ? `<span class="ok">✓</span> Nederlandse stem gevonden: ${esc(v.name)}. Hoor je niets? Zet het geluid van je computer luider.`
+      : '<span class="bad">Geen Nederlandse stem gevonden.</span> Het voorlezen kan raar klinken. Gebruik Chrome of Edge.';
+  };
+  // micro
+  const meter = el('div', {class:'meter', 'aria-hidden':'true'}, el('i'));
+  const micRes = el('div', {class:'meta', role:'status'});
+  const heard = el('div', {class:'sentence', style:'min-height:1.6em'}); heard.hidden = true;
+  const micBtn = el('button', {class:'btn primary'}, '🎤 Test mijn micro');
+  micBtn.onclick = async () => {
+    if (stream) { stopMic(); micBtn.textContent = '🎤 Test mijn micro'; return; }
+    if (!navigator.mediaDevices?.getUserMedia) { micRes.innerHTML = '<span class="bad">Deze browser kan de micro niet gebruiken.</span>'; return; }
+    try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+    catch { micRes.innerHTML = '<span class="bad">Geen toegang tot de micro.</span> Klik op het slotje of het micro-icoon links naast het adres en kies "Toestaan". Of sluit Teams of andere programma\'s die de micro gebruiken.'; return; }
+    micBtn.textContent = 'Stop de test'; heard.hidden = false;
+    const ac = new (window.AudioContext || window.webkitAudioContext)(), an = ac.createAnalyser(); an.fftSize = 512;
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.fftSize); let peak = 0;
+    const loop = () => { an.getByteTimeDomainData(buf); let m = 0; for (const x of buf) m = Math.max(m, Math.abs(x - 128)); peak = Math.max(peak, m);
+      meter.firstChild.style.width = Math.min(100, m / 64 * 100) + '%'; if (stream) raf = requestAnimationFrame(loop); else ac.close(); };
+    loop();
+    micRes.innerHTML = 'Zeg luidop: <b>"Ik ben klaar om te lezen."</b> Het groene balkje moet bewegen als je praat.';
+    setTimeout(() => { if (stream && peak < 6) micRes.innerHTML = '<span class="bad">Ik hoor bijna niets.</span> Kies een andere micro in de instellingen van je computer, of praat dichter bij de micro.'; }, 6000);
+    if (SR) {
+      rec = new SR(); rec.lang = 'nl-BE'; rec.interimResults = true;
+      rec.onresult = e => { let t = ''; for (const r of e.results) t += r[0].transcript + ' '; heard.textContent = '"' + t.trim() + '"';
+        if ([...e.results].some(r => r.isFinal)) micRes.innerHTML = '<span class="ok">✓ Je micro en de spraakherkenning werken!</span>'; };
+      rec.onerror = e => { if (e.error === 'network') micRes.innerHTML = '<span class="bad">De spraakherkenning heeft internet nodig.</span>'; };
+      try { rec.start(); } catch {}
+    } else heard.textContent = 'Spraakherkenning werkt niet in deze browser (nodig voor taak E). Gebruik Chrome of Edge.';
+  };
+  testDlg = el('dialog', {class:'testdlg', 'aria-label':'Test je micro en het voorlezen'},
+    el('h2', {}, 'Test je micro en het voorlezen'),
+    el('p', {class:'meta', style:'margin:0 0 8px'}, b.ok ? `✓ Je gebruikt ${b.name}. Goed zo!` : ''),
+    browserWarning() || '',
+    el('section', {}, el('b', {}, '1. Voorlezen'), el('div', {class:'tools'}, ttsBtn), ttsRes),
+    el('section', {}, el('b', {}, '2. Micro'), el('div', {class:'tools'}, micBtn), meter, heard, micRes),
+    el('div', {class:'tools', style:'justify-content:flex-end;padding-top:8px'}, el('button', {class:'btn', onclick: () => testDlg.close()}, 'Sluiten')));
+  testDlg.addEventListener('close', () => { stopMic(); speechSynthesis?.cancel(); testDlg.remove(); testDlg = null; });
+  document.body.append(testDlg); testDlg.showModal();
+}
+// Stap 1 bij Oefenen: altijd eerst de video bekijken (zoals op het werkblad).
+function stepVideo() {
+  if (!S.url && !videoSrc()) return null;
+  const src = videoSrc();
+  return el('section', {class:'card step1 no-print', id:'card-video'},
+    el('div', {class:'card-h'}, el('span', {class:'step-badge'}, '1'), el('h2', {}, 'Bekijk de video'), el('span', {class:'chip'}, 'Altijd eerst')),
+    src ? el('div', {class:'vidbox'}, el('iframe', {src, title:'Video: ' + (S.title || ''), loading:'lazy', allow:'encrypted-media; fullscreen; picture-in-picture; autoplay', allowfullscreen:true})) : null,
+    el('div', {class:'tools'},
+      src ? el('button', {class:'btn', onclick: () => go('watch')}, 'Kijken met meeleestekst') : null,
+      S.url ? el('a', {class:'btn' + (src ? '' : ' primary'), href:S.url, target:'_blank', rel:'noopener'}, src ? 'Open op SchoolTV ↗' : 'Bekijk de video op SchoolTV ↗') : null),
+    el('p', {class:'meta', style:'margin:0'}, 'Bekijk de video eerst helemaal. Daarna lees je de tekst en werk je de taken af.'));
+}
+
 function renderPractice() {
   const root = $('#view-practice'); root.innerHTML = '';
   loadProgress();
@@ -1587,6 +1700,9 @@ function renderPractice() {
   const name = el('input', {type:'text', placeholder:'Typ je naam', value: P.naam || '', 'aria-label':'Je naam'});
   name.oninput = () => { P.naam = name.value; saveProg(); };
   const planner = el('div', {class:'planner'});
+  if (S.url || videoSrc()) planner.append(el('label', {}, el('span', {class:'step-badge', style:'min-width:26px;height:26px'}, '1'),
+    el('span', {class:'grow'}, el('b', {}, 'Bekijk eerst de video'), ' ', el('span', {class:'chip'}, 'Altijd eerst')),
+    el('a', {href:'#card-video', onclick: e => { e.preventDefault(); $('#card-video')?.scrollIntoView({behavior:'smooth'}); }}, 'Ga naar')));
   const doneBoxes = {};
   const setDone = (id, v) => { P.done[id] = v; saveProg(); (doneBoxes[id] || []).forEach(c => { c.checked = v; c.closest('label')?.classList.toggle('done', v); }); $('#card-' + id)?.classList.toggle('done', v); updProg(); };
   for (const w of list) {
@@ -1600,8 +1716,12 @@ function renderPractice() {
       el('div', {style:'min-width:0;display:grid;gap:8px'}, el('span', {class:'step'}, S.klas || 'Studeren met een video'), el('h1', {}, S.title || 'Werkblad bij de video'), S.intro ? el('p', {style:'margin:0'}, S.intro) : null, infoBlock()),
       el('div', {style:'display:grid;gap:8px;min-width:220px'}, name, S.url ? el('a', {class:'btn primary', href:S.url, target:'_blank', rel:'noopener'}, 'Bekijk de video op SchoolTV ↗') : null,
         HOST ? null : el('a', {class:'btn', href: inleverUrl(), target:'_blank', rel:'noopener', title: inleverIsDemo() ? 'Voorbeeld: de inleverpagina komt later' : ''}, 'Inleveren ↗' + (inleverIsDemo() ? ' (voorbeeld)' : '')),
+        el('button', {class:'btn', onclick: openTest}, '🎤 Test micro en voorlezen'),
         el('button', {class:'btn', onclick: () => window.print()}, 'Mijn werk afdrukken of als pdf bewaren'))),
     list.length ? el('div', {style:'margin-top:14px;display:grid;gap:6px'}, prog, progTxt, minK ? el('div', {class:'meta'}, `Kies minstens ${minK} van de ${nK} Mag-taken.`) : null, planner) : el('p', {class:'meta'}, 'Je leerkracht heeft nog geen taken gekozen.')));
+
+  const bw = browserWarning(); if (bw) root.prepend(bw);
+  const sv = stepVideo(); if (sv) root.append(sv);
 
   // tekst
   const sizeSel = el('select', {'aria-label':'Lettergrootte'}, ...[['1.05rem', 'Klein'], ['1.2rem', 'Normaal'], ['1.45rem', 'Groot'], ['1.75rem', 'Extra groot']].map(([v, t]) => el('option', {value:v, selected: (P.rs || '1.2rem') === v}, t)));
@@ -1620,12 +1740,13 @@ function renderPractice() {
     root.append(card);
   }
   if (P.rs) $$('.readtext', root).forEach(r => r.style.setProperty('--rs', P.rs));
+  linkVideo(root);
   updProg();
 }
 let lastCtx = null;
 function refreshCard(id) {
   const body = $('#card-' + id + ' .card-body'); if (!body || !lastCtx) return;
-  body.innerHTML = ''; PRACTICE[id](body, lastCtx);
+  body.innerHTML = ''; PRACTICE[id](body, lastCtx); linkVideo(body);
 }
 let rerender = () => { const y = window.scrollY; renderPractice(); window.scrollTo({top:y}); };
 
@@ -1659,6 +1780,7 @@ function renderWatch() {
     el('div', {class:'seg', role:'group', 'aria-label':'Weergave'}, ...segBtns),
     S.url ? el('a', {class:'btn small', href:S.url, target:'_blank', rel:'noopener'}, 'Open op SchoolTV ↗') : null));
   const ib = infoBlock(); if (ib) root.append(ib);
+  const bw = browserWarning(); if (bw) root.append(bw);
   if (src) root.append(el('p', {class:'meta', style:'margin:0'}, 'Trager kijken? Klik in de video op het tandwiel ⚙ → Afspeelsnelheid → 0,75x. Zet het geluid uit als je zelf wil inspreken.'));
 
   // video (met de screenshotknop rechtsboven)
