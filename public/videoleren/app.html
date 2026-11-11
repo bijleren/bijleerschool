@@ -1456,13 +1456,13 @@ const PRACTICE = {
     const listen = el('button', {class:'btn primary'}, 'Spreek de zin in');
     let rec = null;
     listen.onclick = () => {
-      if (!SR) return toast('Spraakherkenning werkt alleen in Google Chrome of Microsoft Edge.');
+      if (!SR) return toast(noSrText());
       if (rec) { rec.stop(); return; }
       rec = new SR(); rec.lang = 'nl-BE'; rec.interimResults = true; rec.maxAlternatives = 1;
       listen.textContent = 'Ik luister… (klik om te stoppen)'; listen.className = 'btn rec'; heard.textContent = '';
       let final = '';
       rec.onresult = e => { let txt = ''; for (const r of e.results) txt += r[0].transcript + ' '; heard.textContent = '"' + txt.trim() + '"'; final = txt; };
-      rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Geen toegang tot de microfoon.'); };
+      rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast(browserInfo().ios ? 'De spraakherkenning staat uit. Zet Dicteer aan: ' + DICTEER + '.' : 'Geen toegang tot de microfoon.'); };
       rec.onend = () => {
         rec = null; listen.textContent = 'Opnieuw proberen'; listen.className = 'btn primary';
         if (!final) return;
@@ -1479,7 +1479,8 @@ const PRACTICE = {
     body.append(el('p', {}, 'Lees de zin luidop. Woorden die de computer juist hoort worden groen. Lukt het niet? Klik op "Voorbeeld".'),
       box, heard,
       el('div', {class:'tools'}, el('button', {class:'btn', onclick: () => nav(-1)}, '← Vorige'), listen, el('button', {class:'btn', onclick: () => speak(sents[k])}, 'Voorbeeld'), el('button', {class:'btn', onclick: () => nav(1)}, 'Volgende →')), info);
-    if (!SR) body.append(el('p', {class:'warnbox'}, 'Deze browser kan niet luisteren. Open de app in Google Chrome of Microsoft Edge.'));
+    if (!SR) body.append(el('p', {class:'warnbox'}, noSrText()));
+    else if (browserInfo().iosSafari) body.append(el('p', {class:'meta', style:'margin:0'}, `Op een iPad: zet Dicteer aan (${DICTEER}) en lees de zin zonder lange pauzes.`));
     show();
   },
   F(body, ctx) {
@@ -1643,13 +1644,27 @@ function browserInfo() {
   const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const edge = brands.includes('Microsoft Edge') || /Edg\//.test(ua);
   const chrome = brands.includes('Google Chrome') || (/Chrome\//.test(ua) && !/Edg\/|OPR\/|SamsungBrowser|Brave|YaBrowser|Vivaldi/.test(ua) && !brands.includes('Brave'));
-  return {ok: !ios && (chrome || edge), ios, name: edge ? 'Microsoft Edge' : chrome ? 'Google Chrome' : ''};
+  // Op iPad/iPhone draait elke browser op Safari's motor. Spraakherkenning werkt daar alleen in Safari zelf
+  // (met Dicteer aan), niet in Chrome/Edge/Firefox voor iOS en niet in apps die een webpagina tonen (zoals de WebWijzer-app).
+  const sr = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const iosOther = ios && /CriOS|EdgiOS|FxiOS|OPiOS|GSA\//.test(ua);
+  const iosSafari = ios && sr && !iosOther;
+  return {ok: !ios && (chrome || edge), ios, iosSafari, iosOther, sr, name: edge ? 'Microsoft Edge' : chrome ? 'Google Chrome' : iosSafari ? 'Safari' : ''};
 }
+const DICTEER = 'Instellingen → Algemeen → Toetsenbord → Dicteer';
+const noSrText = () => browserInfo().ios
+  ? 'Spraakherkenning werkt hier niet (nodig voor taak E). Open de taak in Safari en zet Dicteer aan (' + DICTEER + ').'
+  : 'Spraakherkenning werkt niet in deze browser (nodig voor taak E). Gebruik Chrome of Edge.';
 function browserWarning() {
   const b = browserInfo(); if (b.ok) return null;
+  if (b.iosSafari) return el('p', {class:'warnbox no-print', role:'note', style:'border-left-color:var(--accent)'}, el('b', {}, 'Je werkt in Safari op een iPad. Dat lukt! '),
+    `Zet wel Dicteer aan (${DICTEER}), anders werkt de spraakherkenning niet. Stopt ze te vroeg? Lees rustig verder zonder lange pauzes.`);
+  if (b.iosOther) return el('p', {class:'warnbox no-print', role:'alert'}, el('b', {}, 'Open deze taak in Safari. '),
+    `Op een iPad werken de micro en de spraakherkenning alleen goed in Safari. Kopieer de link en open hem in Safari. Zet daar ook Dicteer aan (${DICTEER}).`);
+  if (b.ios) return el('p', {class:'warnbox no-print', role:'alert'}, el('b', {}, 'Spraakherkenning werkt niet in deze app. '),
+    `Voorlezen en de andere taken lukken wel. Voor taak E: open de taak in Safari en zet Dicteer aan (${DICTEER}).`);
   return el('p', {class:'warnbox no-print', role:'alert'}, el('b', {}, 'Gebruik Google Chrome of Microsoft Edge. '),
-    b.ios ? 'Op een iPad of iPhone werken de micro-opdrachten en de spraakherkenning niet goed. Werk liever op een computer of Chromebook.'
-      : 'In deze browser werken voorlezen, de micro en de spraakherkenning misschien niet. Open deze taak in Chrome of Edge.');
+    'In deze browser werken voorlezen, de micro en de spraakherkenning misschien niet. Open deze taak in Chrome of Edge.');
 }
 let testDlg = null;
 function openTest() {
@@ -1690,13 +1705,16 @@ function openTest() {
       rec = new SR(); rec.lang = 'nl-BE'; rec.interimResults = true;
       rec.onresult = e => { let t = ''; for (const r of e.results) t += r[0].transcript + ' '; heard.textContent = '"' + t.trim() + '"';
         if ([...e.results].some(r => r.isFinal)) micRes.innerHTML = '<span class="ok">✓ Je micro en de spraakherkenning werken!</span>'; };
-      rec.onerror = e => { if (e.error === 'network') micRes.innerHTML = '<span class="bad">De spraakherkenning heeft internet nodig.</span>'; };
+      rec.onerror = e => {
+        if (e.error === 'network') micRes.innerHTML = '<span class="bad">De spraakherkenning heeft internet nodig.</span>';
+        else if (b.ios && (e.error === 'service-not-allowed' || e.error === 'not-allowed')) micRes.innerHTML = `<span class="bad">De spraakherkenning staat uit.</span> Zet Dicteer aan: ${DICTEER}. Probeer daarna opnieuw.`;
+      };
       try { rec.start(); } catch {}
-    } else heard.textContent = 'Spraakherkenning werkt niet in deze browser (nodig voor taak E). Gebruik Chrome of Edge.';
+    } else heard.textContent = noSrText();
   };
   testDlg = el('dialog', {class:'testdlg', 'aria-label':'Test je micro en het voorlezen'},
     el('h2', {}, 'Test je micro en het voorlezen'),
-    el('p', {class:'meta', style:'margin:0 0 8px'}, b.ok ? `✓ Je gebruikt ${b.name}. Goed zo!` : ''),
+    el('p', {class:'meta', style:'margin:0 0 8px'}, b.ok ? `✓ Je gebruikt ${b.name}. Goed zo!` : b.iosSafari ? '✓ Je gebruikt Safari op een iPad.' : ''),
     browserWarning() || '',
     el('section', {}, el('b', {}, '1. Voorlezen'), el('div', {class:'tools'}, ttsBtn), ttsRes),
     el('section', {}, el('b', {}, '2. Micro'), el('div', {class:'tools'}, micBtn), meter, heard, micRes),
