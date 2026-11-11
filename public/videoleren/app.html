@@ -191,6 +191,20 @@ a.vlink{color:inherit;text-decoration:underline;text-decoration-thickness:1px;te
 .planner label{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .planner label input{width:18px;height:18px;accent-color:var(--ok)}
 .planner label.done{background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:var(--ok)}
+.ovw-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.88rem;opacity:.8}
+.ovw-legend > span{display:flex;align-items:center;gap:6px}
+.ovw-row1{display:flex;align-items:flex-end;gap:14px;overflow-x:auto;padding-bottom:4px}
+.ovw-prog{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding-bottom:5px}
+.ovw-bar{width:90px;height:7px;border-radius:999px;background:var(--bg);overflow:hidden;border:1px solid var(--line)}
+.ovw-bar i{display:block;height:100%;width:0;background:var(--ok)}
+.ovw-cells{display:flex;gap:4px}
+.ovw-col{display:grid;justify-items:center;gap:2px;flex:0 0 auto;min-width:58px;max-width:96px;padding:4px 4px;border:1px solid transparent;border-radius:10px;background:none;color:inherit;font:inherit;cursor:pointer;text-align:center}
+.ovw-col:hover,.ovw-col:focus-visible{border-color:var(--accent);background:var(--bg)}
+.ovw-col b{font-size:.95rem}
+.ovw-n{font-size:.68rem;line-height:1.15;opacity:.7;min-height:2.3em}
+.ovw-c{display:inline-grid;place-items:center;width:30px;height:24px;border-radius:7px;font-weight:800;background:var(--bg);color:#9AA0A6}
+.ovw-c.bezig{background:color-mix(in srgb,var(--accent) 22%,transparent);color:inherit}
+.ovw-c.klaar{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok)}
 .planner .grow{flex:1;min-width:0}
 .planner a{font-size:.85rem}
 .readtext{font-size:calc(var(--rs,1.2rem) * var(--read-scale, 1));line-height:1.9;max-width:68ch;font-family:var(--read-font, var(--ui-font, var(--f-body)));color:var(--read-color, var(--ink))}
@@ -1055,7 +1069,8 @@ function linkVideo(root) {
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => { re.lastIndex = 0; return re.test(n.data) && !n.parentElement?.closest(VLINK_SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT; }});
   while (tw.nextNode()) nodes.push(tw.currentNode);
   for (const n of nodes) {
-    re.lastIndex = 0; const frag = document.createDocumentFragment(); let at = 0, m;
+    // één span, zodat de zin één geheel blijft (ook in grid-labels zoals label.f)
+    re.lastIndex = 0; const frag = document.createElement('span'); let at = 0, m;
     while ((m = re.exec(n.data))) {
       frag.append(n.data.slice(at, m.index));
       const a = document.createElement('a'); a.className = 'vlink'; a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = m[0];
@@ -1738,6 +1753,38 @@ function renderPractice() {
       el('div', {class:'card-h'}, wvBadge(w.id), el('h2', {}, w.t), el('span', {class:'chip'}, w.proof), el('label', {class:'done-toggle'}, c, 'Klaar')), body);
     try { PRACTICE[w.id](body, ctx); } catch (e) { console.error(e); body.append(el('p', {class:'warnbox'}, 'Deze oefening kon niet laden.')); }
     root.append(card);
+  }
+  // overzicht onderaan: per taak open / bezig / klaar, klikken springt naar de taak
+  if (list.length) {
+    const origK = plainText(blocks.filter(b => b.type !== 'h'));
+    const stateOf = id => {
+      if (P.done[id]) return 'klaar';
+      const d = P.w[id];
+      if (id === 'K') return d?.text != null && d.text !== origK ? 'bezig' : 'open';
+      return isBlank(d) ? 'open' : 'bezig';
+    };
+    // Zelfde weergave als het overzicht van de leerkracht (bijleer.school → Analyse): één rij, één vakje per taak.
+    const CELL = {klaar: ['✓', 'Klaar'], bezig: ['◐', 'Bezig'], open: ['–', 'Niet gestart']};
+    const SHORT = {A:'Tekst inlezen', B:'Moeilijke woorden', C:'Voice-over', D:'Woordenlijst', E:'Dicteerfunctie', F:'Tekst uittekenen', G:'Screenshots', H:'Interview', I:'Tekstanalyse', J:'Vraagwoorden', K:'Synoniemen', L:'Snellezen', M:'Debat', N:'Nieuwslezer'};
+    const legend = el('div', {class:'ovw-legend'}, ...['klaar', 'bezig', 'open'].map(k => el('span', {}, el('span', {class:'ovw-c ' + k}, CELL[k][0]), CELL[k][1])));
+    const bar = el('div', {class:'ovw-bar'}, el('i')), cnt = el('span', {class:'meta'});
+    const rows = el('div', {class:'ovw-cells'});
+    const updOverview = () => {
+      const st = list.map(w => [w, stateOf(w.id)]);
+      const d = st.filter(([, s]) => s === 'klaar').length;
+      bar.firstChild.style.width = (d / list.length * 100) + '%';
+      cnt.innerHTML = `<b>${d}</b>/${list.length}`;
+      rows.replaceChildren(...st.map(([w, s]) => el('button', {class:'ovw-col', type:'button', title:`${w.t}: ${CELL[s][1]} (${S.sel[w.id] === 'req' ? 'Moet' : 'Mag'}). Klik om erheen te gaan.`,
+        onclick: () => $('#card-' + w.id)?.scrollIntoView({behavior:'smooth'})},
+        el('b', {}, w.id), el('span', {class:'ovw-n'}, SHORT[w.id] || w.t), el('span', {class:'ovw-c ' + s}, CELL[s][0]))));
+    };
+    const sum = el('div', {class:'ovw-row1'}, el('div', {class:'ovw-prog'}, bar, cnt), rows);
+    root.append(el('section', {class:'card', id:'card-overzicht'},
+      el('div', {class:'card-h'}, el('h2', {}, 'Overzicht van je taken')), legend, sum,
+      minK ? el('p', {class:'meta', style:'margin:0'}, `Kies minstens ${minK} van de ${nK} Mag-taken.`) : null));
+    updOverview();
+    const later = debounce(updOverview, 400);
+    for (const ev of ['input', 'change', 'click']) root.addEventListener(ev, later);
   }
   if (P.rs) $$('.readtext', root).forEach(r => r.style.setProperty('--rs', P.rs));
   linkVideo(root);
