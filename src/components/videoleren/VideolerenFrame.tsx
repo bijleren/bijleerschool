@@ -8,9 +8,12 @@ import { supabase } from '../../lib/supabase';
  *
  * Teachers: the app fills the dashboard below the bijleer.school header, which stays visible.
  * Students: full screen, like the rest of the public WebWijzer.
+ * Review: like teacher, but only the worksheet with the answers of the chosen students.
  */
 type HostProps =
   | { mode: 'teacher'; taskId: string; onClose: () => void; onSaved?: () => void }
+  // Read-only worksheet with what these students filled in digitally (printable).
+  | { mode: 'review'; taskId: string; studentIds: string[]; onClose: () => void }
   | { mode: 'student'; hash: string; taskId?: string; shareCode?: string; onClose: () => void };
 
 declare global {
@@ -47,7 +50,7 @@ export function VideolerenFrame(props: HostProps) {
 
   // Teacher: take exactly the space between the header and the bottom of the window.
   useLayoutEffect(() => {
-    if (props.mode !== 'teacher') return;
+    if (props.mode === 'student') return;
     const fit = () => {
       const top = boxRef.current?.getBoundingClientRect().top ?? 0;
       setHeight(Math.max(320, window.innerHeight - Math.max(0, top + window.scrollY)));
@@ -58,10 +61,10 @@ export function VideolerenFrame(props: HostProps) {
     return () => window.removeEventListener('resize', fit);
   }, [props.mode]);
 
-  const key = props.mode === 'teacher' ? props.taskId : `${props.taskId ?? props.shareCode}`;
+  const key = props.mode === 'teacher' ? props.taskId : props.mode === 'review' ? `${props.taskId}:${props.studentIds.join(',')}` : `${props.taskId ?? props.shareCode}`;
   const frame = <iframe key={key} src="/videoleren/app.html" title="Videoleren" className="w-full h-full border-0 block" allow={ALLOW} />;
 
-  if (props.mode === 'teacher') {
+  if (props.mode !== 'student') {
     // -m-8 cancels the dashboard's p-8 so the tool runs edge to edge under the header.
     return (
       <div ref={boxRef} className="-m-8 bg-cream" style={{ height: height ?? 'calc(100vh - 65px)' }}>

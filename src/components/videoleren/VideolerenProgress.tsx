@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
-import { ArrowLeft } from 'lucide-react';
+import { ExternalLink, Printer } from 'lucide-react';
+import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { Button } from '../ui/Button';
 import type { VideoTask } from './VideolerenTab';
 import { taskState } from './VideolerenTab';
+import { Answer, type AnswerFile } from './VideolerenAnswers';
+import { VideolerenFrame } from './VideolerenFrame';
 
 const WV: Record<string, string> = {
   A: 'Tekst inlezen', B: 'Moeilijke woorden', C: 'Voice-over', D: 'Woordenlijst', E: 'Dicteerfunctie',
@@ -45,11 +47,17 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
   const [rows, setRows] = useState<ProgressRow[]>([]);
   const [words, setWords] = useState<string[]>([]);
   const [version, setVersion] = useState<number>(1);
-  const [tab, setTab] = useState<'overzicht' | 'ingeleverd' | 'woorden'>('overzicht');
+  const [tab, setTab] = useState<'overzicht' | 'antwoorden' | 'ingeleverd' | 'woorden'>('overzicht');
+  const [wvSel, setWvSel] = useState<string>('');
+  const [stuSel, setStuSel] = useState<string>('');
+  const [printFor, setPrintFor] = useState<string[] | null>(null);
   const [files, setFiles] = useState<FileRow[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [color, setColor] = useState<'blue' | 'green' | 'red'>('blue');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const letters = useMemo(() => task.videoleren_task_werkvormen.map(w => w.werkvorm).sort(), [task]);
 
   useEffect(() => {
@@ -78,8 +86,10 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
       setWords(wordsOf(t.data?.transcript_html || ''));
       setVersion(t.data?.transcript_version || 1);
       setLoading(false);
+      setRefreshing(false);
+      setLoadedAt(new Date());
     })();
-  }, [task]);
+  }, [task, reloadKey]);
 
   const statusOf = (sid: string, l: string): keyof typeof CELL => {
     const r = rows.find(x => x.student_id === sid && x.werkvorm === l);
@@ -104,9 +114,15 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
     return { list: [...m.values()], stale };
   }, [rows, students, words, version]);
 
+  const fileMap = useMemo(() => new Map<string, AnswerFile>(files.map(f => [f.id, { id: f.id, kind: f.kind, url: urls[f.storage_path] }])), [files, urls]);
+  const startedIn = (l: string) => rows.filter(r => r.werkvorm === l).length;
+  const activeWv = wvSel || letters.find(l => startedIn(l)) || letters[0] || '';
+
   const markers = rows.filter(r => r.werkvorm === 'B').length;
   const sorted = [...wordStats.list].filter(x => x[color].length).sort((a, b) => b[color].length - a[color].length);
   const done = (sid: string) => letters.filter(l => statusOf(sid, l) === 'klaar').length;
+
+  if (printFor) return <VideolerenFrame mode="review" taskId={task.id} studentIds={printFor} onClose={() => setPrintFor(null)} />;
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
@@ -114,12 +130,17 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
       <div className="flex flex-wrap items-end gap-3 justify-between">
         <div>
           <h1 className="text-2xl font-heading font-bold text-ink">{task.title}</h1>
-          <p className="text-gray-500 text-sm">{students.length} leerlingen · deadline {task.deadline ? new Date(task.deadline).toLocaleString('nl-BE') : '—'} · {taskState(task)}</p>
+          <p className="text-gray-500 text-sm flex flex-wrap items-center gap-x-2">{students.length} leerlingen · deadline {task.deadline ? new Date(task.deadline).toLocaleString('nl-BE') : '—'} · {taskState(task)}
+            <button onClick={() => { setRefreshing(true); setReloadKey(k => k + 1); }} disabled={refreshing} className="inline-flex items-center gap-1 text-brand font-semibold disabled:opacity-60" title="Laad de nieuwste antwoorden van de leerlingen">
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />Vernieuwen
+            </button>
+            {loadedAt && <span className="text-xs text-gray-400">bijgewerkt om {loadedAt.toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit' })}</span>}
+          </p>
         </div>
         <div className="inline-flex rounded-xl border border-line bg-white p-1">
-          {(['overzicht', 'ingeleverd', 'woorden'] as const).map(t => (
+          {(['overzicht', 'antwoorden', 'ingeleverd', 'woorden'] as const).map(t => (
             <button key={t} onClick={() => setTab(t)} className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${tab === t ? 'bg-brand text-white' : 'text-gray-600'}`}>
-              {t === 'overzicht' ? 'Overzicht' : t === 'ingeleverd' ? 'Ingeleverd' : 'Moeilijke woorden'}
+              {t === 'overzicht' ? 'Overzicht' : t === 'antwoorden' ? 'Antwoorden' : t === 'ingeleverd' ? 'Ingeleverd' : 'Moeilijke woorden'}
             </button>
           ))}
         </div>
@@ -141,7 +162,9 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
             <tbody>
               {students.map(s => (
                 <tr key={s.id} className="border-t border-gray-100">
-                  <td className="py-1.5 pr-3 font-semibold whitespace-nowrap">{s.first_name} {s.last_name}</td>
+                  <td className="py-1.5 pr-3 font-semibold whitespace-nowrap">{s.first_name} {s.last_name}
+                    <button onClick={() => setPrintFor([s.id])} title="Werkblad met antwoorden" aria-label={`Werkblad met antwoorden van ${s.first_name}`} className="ml-2 align-middle text-gray-400 hover:text-brand"><Printer className="w-3.5 h-3.5 inline" /></button>
+                  </td>
                   <td className="py-1.5 pr-3">
                     <div className="flex items-center gap-2">
                       <div className="w-24 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div className="h-full bg-green-500" style={{ width: `${letters.length ? done(s.id) / letters.length * 100 : 0}%` }} /></div>
@@ -162,6 +185,46 @@ export function VideolerenProgress({ task, onBack }: { task: VideoTask; onBack: 
               </tfoot>
             )}
           </table>
+        </div>
+      ) : tab === 'antwoorden' ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {letters.map(l => (
+              <button key={l} onClick={() => setWvSel(l)} className={`px-3 py-1 rounded-full text-sm font-semibold border ${activeWv === l ? 'bg-ink text-white border-ink' : 'bg-white text-gray-600 border-line'}`}>
+                {l} · {WV[l]} <span className={activeWv === l ? 'text-white/70' : 'text-gray-400'}>({startedIn(l)})</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={stuSel} onChange={e => setStuSel(e.target.value)} className="border border-line rounded-lg px-3 py-1.5 text-sm bg-white" aria-label="Leerling">
+              <option value="">Alle leerlingen</option>
+              {students.map(s => <option key={s.id} value={s.id}>{s.first_name} {s.last_name}</option>)}
+            </select>
+            {students.length > 0 && (
+              <Button size="sm" variant="secondary" onClick={() => setPrintFor(stuSel ? [stuSel] : students.map(s => s.id))}>
+                <Printer className="w-4 h-4 mr-1.5" />{stuSel ? 'Werkblad met antwoorden' : `Werkbladen met antwoorden (${students.length})`}
+              </Button>
+            )}
+          </div>
+          {students.filter(s => !stuSel || s.id === stuSel).map(st => {
+            const r = rows.find(x => x.student_id === st.id && x.werkvorm === activeWv);
+            return (
+              <div key={st.id} className="bg-white border border-line rounded-2xl p-4 shadow-sm space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-heading font-bold text-ink flex items-center gap-2">{st.first_name} {st.last_name}
+                    <button onClick={() => setPrintFor([st.id])} title="Werkblad met de antwoorden van deze leerling afdrukken of als pdf bewaren" className="text-gray-400 hover:text-brand"><Printer className="w-4 h-4" /></button>
+                  </h3>
+                  <span className="text-xs text-gray-500 flex items-center gap-2">
+                    {r && r.transcript_version && r.transcript_version !== version && (activeWv === 'B' || activeWv === 'I') && <span className="text-amber-700">tekst sindsdien aangepast</span>}
+                    <span className={`inline-grid place-items-center px-2 h-6 rounded-md font-bold ${CELL[r ? r.status : 'niet'].cls}`}>{CELL[r ? r.status : 'niet'].name}</span>
+                    {r && new Date(r.updated_at).toLocaleString('nl-BE', { dateStyle: 'short', timeStyle: 'short' })}
+                  </span>
+                </div>
+                {r ? <Answer wv={activeWv} data={r.data} files={fileMap} words={words} /> : <p className="text-sm text-gray-400">Nog niet aan begonnen.</p>}
+              </div>
+            );
+          })}
+          {students.length === 0 && <p className="text-gray-500 py-6 text-center bg-white border border-line rounded-2xl">Deze taak is nog met niemand gedeeld.</p>}
         </div>
       ) : tab === 'ingeleverd' ? (
         <div className="space-y-3">

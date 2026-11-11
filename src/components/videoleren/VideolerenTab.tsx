@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clapperboard, Plus, Pencil, Share2, Lock, Unlock, Trash2, BarChart3, X, Search, Users, User } from 'lucide-react';
+import { Clapperboard, RefreshCw, Plus, Pencil, Share2, Lock, Unlock, Trash2, BarChart3, X, Search, Users, User } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '../ui/Button';
@@ -136,7 +136,10 @@ export function VideolerenTab({ focusSchool }: VideolerenTabProps) {
           </h1>
           <p className="text-gray-600 mt-1">Maak een studietaak bij een SchoolTV-video, deel ze met een klas of met leerlingen en volg op wie waar staat.</p>
         </div>
-        <Button onClick={createTask}><Plus className="w-4 h-4 mr-2" />Nieuwe leervideo-taak</Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={load} disabled={loading} title="Laad de nieuwste gegevens"><RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />Vernieuwen</Button>
+          <Button onClick={createTask}><Plus className="w-4 h-4 mr-2" />Nieuwe leervideo-taak</Button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

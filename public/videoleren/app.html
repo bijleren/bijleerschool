@@ -143,6 +143,15 @@ textarea{resize:vertical;min-height:70px;line-height:1.45}
 .ln{border-bottom:1px solid var(--paper-line);height:9mm}
 .ln.s{height:7.5mm}
 .frame{border:1.5px solid var(--paper-ink);border-radius:8px}
+/* werkblad met de antwoorden van een leerling (leerkracht) */
+.ans{color:#1D4ED8;white-space:pre-wrap;border-bottom:1px solid var(--paper-line);padding:1.5mm 0 1mm;min-height:7.5mm}
+.ans-img{display:block;width:100%;height:auto;max-height:90mm;object-fit:contain;border-radius:6px}
+.frame .ans-img{max-height:none}
+.box.on{background:#1D4ED8;border-color:#1D4ED8;position:relative}
+.box.on::after{content:"";position:absolute;left:3px;top:0;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.ans-diff ins{text-decoration:none;background:rgba(30,154,85,.2);color:#14532D}
+.p-student-break{break-before:page;height:0}
+.hosted-review .tabs,.hosted-review #btn-print{display:none!important}
 .frames{display:grid;gap:8px}
 .ptable{width:100%;border-collapse:collapse;font-size:10pt}
 .ptable th,.ptable td{border:1px solid var(--paper-line);padding:4px 6px;text-align:left;vertical-align:top}
@@ -940,6 +949,92 @@ const PAPER = {
     <div class="frames" style="grid-template-columns:repeat(3,1fr)">${Array.from({length:6}, (_, i) => `<div>${frame(36, `<span class="small">${i + 1}</span>`)}<div class="small" style="margin-top:3px">Kernwoord: __________</div></div>`).join('')}</div>`
 };
 
+/* -- werkblad met de antwoorden van één leerling (alleen voor de leerkracht, HOST.mode 'review') -- */
+let REVIEW = []; // alle leerlingen in de review-modus
+let REV = null; // {name, w: {werkvorm: data}, urls: {fileId: signedUrl}} terwijl we één leerling tekenen
+const aStr = v => typeof v === 'string' ? v.trim() : '';
+const aTxt = (v, n = 1, cls = 's') => aStr(v) ? `<div class="ans">${esc(aStr(v))}</div>` : lines(n, cls);
+const aSrc = v => { const x = aStr(v); if (!x) return ''; if (x.startsWith('file:')) return REV?.urls[x.slice(5)] || ''; return /^(https?:|data:image\/)/.test(x) ? x : ''; };
+const aImg = (v, alt = '') => { const u = aSrc(v); return u ? `<img class="ans-img" src="${esc(u)}" alt="${esc(alt)}">` : ''; };
+const aBox = on => on ? '<span class="box on"></span>' : bx;
+const paperWords = b => { const ws = []; tokenize(b).forEach(x => x.parts.forEach(p => { if (p.w) ws[p.i] = p.w; })); return ws; };
+const slotsOf = (a, prefixes, from = 0) => {
+  let n = from;
+  for (const k of Object.keys(a)) for (const p of prefixes) { const m = k.match(new RegExp(`^${p}(\\d+)$`)); if (m && (aStr(a[k]) || typeof a[k] !== 'string')) n = Math.max(n, +m[1] + 1); }
+  return n;
+};
+
+const PAPER_FILLED = {
+  A: (b, a) => PAPER.A(b).replace(`${bx} MP3 ingeleverd`, `${aBox(!!a.file)} MP3 ingeleverd`) + (a.file ? '<p class="ans">Opname ingeleverd in de app (beluisteren kan in bijleer.school bij Analyse).</p>' : ''),
+  B: (b, a) => { const ws = paperWords(b), m = a.marks || {};
+    const by = c => [...new Set(Object.entries(m).filter(([, v]) => v === c).sort((x, y) => x[0] - y[0]).map(([i]) => ws[i]).filter(Boolean))].join(', ');
+    return PAPER.B(b).replace(/<tr><td>[\s\S]*<\/tr><\/table>$/, `<tr><td>${aTxt(by('blue'), 4)}</td><td>${aTxt(by('green'), 4)}</td><td>${aTxt(by('red'), 4)}</td></tr></table>`) + '<p class="small">De gemarkeerde woorden staan ook gekleurd in de tekst.</p>'; },
+  C: (b, a) => { const c = a.check || {};
+    return PAPER.C(b).replace(/<div class="pill-row small">[\s\S]*<\/div>$/, `<div class="pill-row small"><span>${aBox(c.speed)} Video trager gezet</span><span>${aBox(c.mute)} Geluid uit</span><span>${aBox(c.rec)} Micro aan</span><span>${aBox(c.link || aStr(a.link))} Link geplakt</span></div>`)
+      + (aStr(a.link) ? `<p class="small"><b>Link naar de opname:</b></p><div class="ans" style="overflow-wrap:anywhere">${esc(aStr(a.link))}</div>` : ''); },
+  D: (b, a) => { const items = a.items || {}, min = Math.max(5, +S.opt.minWoorden || 5);
+    const rows = Object.entries(items).filter(([, it]) => aStr(it.def) || aSrc(it.img) || aSrc(it.sketch));
+    const blank = Math.max(0, min - rows.length);
+    return `<p>Neem je <b>blauwe woorden</b> en verklaar er <b>minstens ${+S.opt.minWoorden || 5}</b>.</p>
+    <table class="ptable"><tr><th style="width:22%">Woord</th><th>Betekenis in mijn eigen woorden</th><th style="width:22%">Foto</th><th style="width:22%">Schets</th></tr>
+    ${rows.map(([w, it]) => `<tr><td><b>${esc(w)}</b></td><td>${aTxt(it.def, 2)}</td><td>${aImg(it.img, 'Foto van ' + w)}</td><td>${aImg(it.sketch, 'Schets van ' + w)}</td></tr>`).join('')}
+    ${Array.from({length: blank}, () => `<tr><td style="height:24mm"></td><td>${lines(2, 's')}</td><td></td><td></td></tr>`).join('')}</table>`; },
+  E: (b, a) => { const r = Object.values(a.res || {}), ok = r.filter(x => x === 'ok').length;
+    return PAPER.E(b).replace('______ van', r.length ? `<b class="ans" style="display:inline;border:0;padding:0">${ok}</b> van` : '______ van') + (r.length ? `<p class="small">In de app geprobeerd: ${r.length} zinnen, waarvan ${ok} in één keer juist.</p>` : ''); },
+  F: (b, a) => {
+    const paras = (b || []).filter(x => x.type !== 'h'), perAlinea = S.opt.frames === 'alinea' && paras.length > 0;
+    const base = perAlinea ? paras.length : +S.opt.frames || 4, n = Math.max(base, slotsOf(a, ['f', 'c']));
+    const cols = n === 1 ? 1 : 2, h = n === 1 ? 150 : n > 4 ? 52 : 66;
+    const start = t => { const w = t.split(/\s+/); return esc(w.slice(0, 9).join(' ')) + (w.length > 9 ? '…' : ''); };
+    const head = i => perAlinea ? `<div class="small" style="margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>${i < paras.length ? 'Alinea ' + (i + 1) : 'Extra vak'}</b>${i < paras.length ? ' · ' + start(paras[i].text) : ''}</div>` : '';
+    return `<p>Teken wat er in de tekst gebeurt.</p>
+    <div class="frames" style="grid-template-columns:repeat(${cols},1fr)">${Array.from({length: n}, (_, i) => `<div style="break-inside:avoid">${head(i)}${aImg(a['f' + i], 'Tekening ' + (i + 1)) ? `<div class="frame" style="padding:2px">${aImg(a['f' + i], 'Tekening ' + (i + 1))}</div>` : frame(h)}${n > 1 ? aTxt(a['c' + i]) : ''}</div>`).join('')}</div>
+    ${aSrc(a.photo) ? `<p class="small" style="margin-top:6px"><b>Foto van de tekening op papier:</b></p>${aImg(a.photo, 'Foto van de tekening')}` : ''}`; },
+  G: (b, a) => { const n = Math.max(+S.opt.shots || 4, slotsOf(a, ['img', 'a', 'b']));
+    return `<p>Neem screenshots van de belangrijkste momenten in de video en schrijf bij elke screenshot 2 zinnen.</p>
+    <div class="frames" style="grid-template-columns:1fr 1fr">${Array.from({length: n}, (_, i) => `<div style="break-inside:avoid">${aImg(a['img' + i]) ? `<div class="frame" style="padding:2px">${aImg(a['img' + i], 'Screenshot ' + (i + 1))}</div>` : frame(38, `<span class="small">Screenshot ${i + 1}</span>`)}${aTxt(a['a' + i])}${aTxt(a['b' + i])}</div>`).join('')}</div>`; },
+  H: (b, a) => { const n = Math.max(5, slotsOf(a, ['q', 'a']));
+    return `<p>Bedenk 5 vragen over de tekst. Interview een klasgenoot en schrijf de antwoorden op.</p>
+    <p class="small">Interviewer: ${aStr(a.wie1) ? `<b class="ans" style="display:inline;border:0">${esc(aStr(a.wie1))}</b>` : '____________________'} &nbsp; Geïnterviewde: ${aStr(a.wie2) ? `<b class="ans" style="display:inline;border:0">${esc(aStr(a.wie2))}</b>` : '____________________'}</p>
+    <table class="ptable">${Array.from({length: n}, (_, i) => `<tr><td style="width:8mm"><b>${i + 1}</b></td><td><b>Vraag:</b>${aTxt(a['q' + i])}<b>Antwoord:</b>${aTxt(a['a' + i], 2)}</td></tr>`).join('')}</table>`; },
+  I: (b, a) => { const ps = S.opt.pos.length ? S.opt.pos : ['zn'], ws = paperWords(b), tags = a.tags || {};
+    const of = k => Object.entries(tags).filter(([, v]) => v === k).sort((x, y) => x[0] - y[0]).map(([i]) => ws[i]).filter(Boolean).join(', ');
+    return PAPER.I(b).replace(/<tr><td>[\s\S]*<\/tr><\/table>$/, `<tr>${ps.map(k => `<td>${aTxt(of(k), 5)}</td>`).join('')}</tr></table>`) + '<p class="small">De aangeduide woorden staan ook in de tekst.</p>'; },
+  J: (b, a) => { const n = VRAAGWOORDEN.reduce((t, q) => t + aStr(a[q]).split('\n').filter(x => x.trim()).length, 0);
+    return `<p>Zoek in de tekst zoveel mogelijk antwoorden op elk vraagwoord. Eén antwoord per lijn.</p>
+    ${VRAAGWOORDEN.map(q => `<div style="display:grid;grid-template-columns:24mm 1fr;gap:6px;break-inside:avoid"><b style="padding-top:2mm">${q}</b><div>${aTxt(a[q], 2)}</div></div>`).join('')}
+    <p class="small"><b>Totaal aantal antwoorden:</b> ${n ? `<b class="ans" style="display:inline;border:0">${n}</b>` : '______'}</p>`; },
+  K: (b, a) => {
+    if (!aStr(a.text)) return PAPER.K(b);
+    const orig = plainText(b.filter(x => x.type !== 'h')), bw = a.text.match(WORD_RE) || [];
+    const {bj} = lcsPairs((orig.match(WORD_RE) || []).map(normW), bw.map(normW));
+    let wi = 0; const html = a.text.split(/([\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*)/u).map((part, j) => { if (j % 2) { const keep = bj.has(wi++); return keep ? esc(part) : `<ins>${esc(part)}</ins>`; } return esc(part); }).join('');
+    return `<p>De tekst, herschreven met synoniemen. <span class="small">Groen = veranderd woord (${bw.length - bj.size} woorden).</span></p><div class="ans ans-diff" style="border:0">${html}</div>`; },
+  L: (b, a) => { const n = countWords(plainText(b)), t = Array.isArray(a.tries) ? a.tries : [];
+    const rows = Math.max(5, t.length);
+    return `<p>Lees de tekst zo vlot mogelijk, maar wel juist. Lees opnieuw en probeer sneller te gaan.</p>
+    <p class="small">De tekst telt <b>${n} woorden</b>. Woorden per minuut = ${n} × 60 ÷ aantal seconden.</p>
+    <table class="ptable"><tr><th>Poging</th><th>Tijd (seconden)</th><th>Woorden per minuut</th><th>Fouten</th></tr>${Array.from({length: rows}, (_, i) => { const r = t[i];
+      return r ? `<tr><td>${i + 1}</td><td class="ans">${r.sec.toFixed(1)}</td><td class="ans"><b>${Math.round(n * 60 / r.sec)}</b></td><td class="ans">${r.err}</td></tr>` : `<tr><td style="height:8mm">${i + 1}</td><td></td><td></td><td></td></tr>`; }).join('')}</table>`; },
+  M: (b, a) => { const n = Math.max(3, slotsOf(a, ['arg', 'bew'], 1) - 1);
+    return `<div class="stelling">Stelling: ${esc(S.opt.stelling || '_______________________________________________')}</div>
+    <div class="pill-row"><span>${aBox(a.kant === 'ja')} Ik ben <b>akkoord</b></span><span>${aBox(a.kant === 'nee')} Ik ben <b>niet akkoord</b></span></div>
+    ${Array.from({length: n}, (_, k) => k + 1).map(i => `<p class="small" style="margin:6px 0 0"><b>Argument ${i}</b></p>${aTxt(a['arg' + i])}<p class="small" style="margin:2px 0 0">Wat de video of tekst daarover zegt:</p>${aTxt(a['bew' + i])}`).join('')}
+    <p class="small" style="margin:6px 0 0"><b>Wat zal de andere kant zeggen?</b></p>${aTxt(a.tegen)}<p class="small" style="margin:6px 0 0"><b>Wat antwoord ik daarop?</b></p>${aTxt(a.weerleg)}`; },
+  N: (b, a) => { const n = Math.max(6, slotsOf(a, ['d', 'k']));
+    return `<p>Mijn spiekkaart: een tekening en een kernwoord per belangrijk moment uit de video.</p>
+    <div class="frames" style="grid-template-columns:repeat(3,1fr)">${Array.from({length: n}, (_, i) => `<div style="break-inside:avoid">${aImg(a['d' + i]) ? `<div class="frame" style="padding:2px">${aImg(a['d' + i], 'Moment ' + (i + 1))}</div>` : frame(36, `<span class="small">${i + 1}</span>`)}<div class="small" style="margin-top:3px">Kernwoord: ${aStr(a['k' + i]) ? `<b class="ans" style="display:inline;border:0">${esc(aStr(a['k' + i]))}</b>` : '__________'}</div></div>`).join('')}</div>
+    ${aStr(a.link) ? `<p class="small"><b>Link naar de opname:</b></p><div class="ans" style="overflow-wrap:anywhere">${esc(aStr(a.link))}</div>` : ''}`; }
+};
+
+// De tekst met de markeringen (B) en woordsoorten (I) van de leerling.
+function markedTextHtml(b) {
+  const marks = REV.w.B?.marks || {}, tags = REV.w.I?.tags || {};
+  const root = readText(tokenize(b), {cls: i => [marks[i] ? 'mk-' + marks[i] : '', tags[i] ? 'pz-' + tags[i] : ''].join(' ')});
+  $$('.w', root).forEach(s => { const k = tags[s.dataset.i]; if (k && WOORDSOORTEN[k]) s.style.setProperty('--pc', WOORDSOORTEN[k].c); });
+  return root.innerHTML;
+}
+
 function renderPaper() {
   // titel onderaan elke afgedrukte pagina
   let ps = $('#print-title-style'); if (!ps) { ps = el('style', {id:'print-title-style'}); document.head.append(ps); }
@@ -952,33 +1047,42 @@ function renderPaper() {
     @bottom-right{content:url("${logoSvg}");${foot};text-align:right}
     @top-left{content:"Naam: ________________________________";font:10.5pt "Andika",Verdana,sans-serif;color:#111;vertical-align:bottom;padding-bottom:2mm}}
   @page:first{@top-left{content:none}}}`;
-  const p = $('#paper'), L = S.layout, b = getBlocks(S.html), list = chosen();
+  const p = $('#paper'), L = S.layout;
   p.style.setProperty('--pf', `"${L.font}"`);
-  const qr = qrSvg(S.url), qrIn = qrSvg(inleverUrl());
-  const minK = +S.minKeuze || 0, nK = list.filter(w => S.sel[w.id] === 'keuze').length;
-  let html = `<div class="p-name"><div>Naam:</div><div>Klas: ${esc(S.klas)}</div><div>Datum:</div>${qrIn ? `<div class="p-dig" title="${esc(inleverUrl())}"><div class="qr">${qrIn}</div><b>Digitaal</b></div>` : ''}</div>
-    <h1>${esc(S.title || 'Werkblad bij de video')}</h1>
-    <div class="p-video">${qr ? `<div class="qr">${qr}</div>` : ''}<div><b>Bekijk de video</b>${qr ? ' (scan de QR-code)' : ''}<div class="url">${esc(S.url)}</div>${S.intro ? `<div style="margin-top:4px">${esc(S.intro)}</div>` : ''}</div></div>
-    ${S.info && S.info.trim() && S.infoPaper !== false ? `<div class="p-info"><b>Info van je leerkracht</b>${infoHtml(S.info)}</div>` : ''}`;
-  if (list.length) {
-    html += `<h2>Mijn planning</h2><table class="p-plan"><tr><th style="width:7mm"></th><th style="width:12mm"></th><th>Taak</th><th style="width:28mm">Inleveren</th><th style="width:20mm"></th></tr>
-      ${list.map(w => `<tr><td>${bx}</td><td class="p-ic">${iconSvg(w.id, 15)}<b>${w.id}</b></td><td><b>${esc(w.t)}</b><br><span class="small">${esc(w.dFn ? w.dFn() : w.d)}</span></td><td class="small">${esc(w.proof)}</td><td class="small"><b>${S.sel[w.id] === 'req' ? 'Moet' : 'Mag'}</b></td></tr>`).join('')}</table>
-      ${nK && minK ? `<p class="small">Kies minstens <b>${Math.min(minK, nK)}</b> van de ${nK} Mag-taken.</p>` : ''}`;
-  }
-  const txt = sanitize(S.html);
-  html += `<section class="p-sec p-text${L.newpage && list.length ? ' newpage' : ''}" style="--tsize:${L.size}pt;--tlh:${L.lh}">
-    <div class="head"><h2>De tekst</h2>${S.sel.B ? '<span class="small"><i class="sw" style="background:#7FA9F5"></i>niet begrijpen <i class="sw" style="background:#7FD1A2;margin-left:6px"></i>niet lezen <i class="sw" style="background:#F09891;margin-left:6px"></i>niet spellen</span>' : ''}</div>
-    <div class="tx${L.num ? ' num' : ''}${L.marg ? ' marg' : ''}">${txt || '<p><i>Nog geen tekst toegevoegd. Plak de tekst in stap 2.</i></p>'}</div></section>`;
-  for (const w of list) {
-    html += `<section class="p-sec"><div class="head"><span class="lt">${iconSvg(w.id, 15)}<i>${w.id}</i></span><h2>${esc(w.t)}</h2><span class="req">${S.sel[w.id] === 'req' ? 'Moet' : 'Mag'}</span><span class="proof">${esc(w.proof)}</span></div>${PAPER[w.id](b)}</section>`;
-  }
-  p.innerHTML = html;
+  if (HOST?.mode === 'review') {
+    // geen "Naam: ___" bovenaan: de naam staat al ingevuld; bij meerdere leerlingen loopt de paginanummering door
+    ps.textContent = ps.textContent.replace(/@top-left\{[^}]*\}/, '') + (REVIEW.length > 1 ? '@media print{@page{@bottom-center{content:none}}}' : '');
+    p.innerHTML = REVIEW.map((r, i) => { REV = r; return (i ? '<div class="p-student-break"></div>' : '') + paperHtml(); }).join('') || '<p>Geen leerlingen gekozen.</p>';
+    REV = null;
+  } else p.innerHTML = paperHtml();
   // kolomtitels herhalen als een tabel over twee pagina's loopt
   $$('table', p).forEach(t => {
     const first = t.rows[0];
     if (!first || t.tHead || !first.querySelector('th')) return;
     const th = t.createTHead(); th.append(first);
   });
+}
+function paperHtml() {
+  const L = S.layout, b = getBlocks(S.html), list = chosen();
+  const qr = qrSvg(S.url), qrIn = qrSvg(inleverUrl());
+  const minK = +S.minKeuze || 0, nK = list.filter(w => S.sel[w.id] === 'keuze').length;
+  let html = `<div class="p-name"><div>Naam:${REV ? ` <b class="ans" style="display:inline;border:0">${esc(REV.name)}</b>` : ''}</div><div>Klas: ${esc(S.klas)}</div><div>Datum:</div>${qrIn ? `<div class="p-dig" title="${esc(inleverUrl())}"><div class="qr">${qrIn}</div><b>Digitaal</b></div>` : ''}</div>
+    <h1>${esc(S.title || 'Werkblad bij de video')}</h1>
+    <div class="p-video">${qr ? `<div class="qr">${qr}</div>` : ''}<div><b>Bekijk de video</b>${qr ? ' (scan de QR-code)' : ''}<div class="url">${esc(S.url)}</div>${S.intro ? `<div style="margin-top:4px">${esc(S.intro)}</div>` : ''}</div></div>
+    ${S.info && S.info.trim() && S.infoPaper !== false ? `<div class="p-info"><b>Info van je leerkracht</b>${infoHtml(S.info)}</div>` : ''}`;
+  if (list.length) {
+    html += `<h2>Mijn planning</h2><table class="p-plan"><tr><th style="width:7mm"></th><th style="width:12mm"></th><th>Taak</th><th style="width:28mm">Inleveren</th><th style="width:20mm"></th></tr>
+      ${list.map(w => `<tr><td>${REV ? aBox(REV.done?.[w.id]) : bx}</td><td class="p-ic">${iconSvg(w.id, 15)}<b>${w.id}</b></td><td><b>${esc(w.t)}</b><br><span class="small">${esc(w.dFn ? w.dFn() : w.d)}</span></td><td class="small">${esc(w.proof)}</td><td class="small"><b>${S.sel[w.id] === 'req' ? 'Moet' : 'Mag'}</b></td></tr>`).join('')}</table>
+      ${nK && minK ? `<p class="small">Kies minstens <b>${Math.min(minK, nK)}</b> van de ${nK} Mag-taken.</p>` : ''}`;
+  }
+  const txt = REV && (REV.w.B || REV.w.I) ? markedTextHtml(b) : sanitize(S.html);
+  html += `<section class="p-sec p-text${L.newpage && list.length ? ' newpage' : ''}" style="--tsize:${L.size}pt;--tlh:${L.lh}">
+    <div class="head"><h2>De tekst</h2>${S.sel.B ? '<span class="small"><i class="sw" style="background:#7FA9F5"></i>niet begrijpen <i class="sw" style="background:#7FD1A2;margin-left:6px"></i>niet lezen <i class="sw" style="background:#F09891;margin-left:6px"></i>niet spellen</span>' : ''}</div>
+    <div class="tx${L.num ? ' num' : ''}${L.marg ? ' marg' : ''}">${txt || '<p><i>Nog geen tekst toegevoegd. Plak de tekst in stap 2.</i></p>'}</div></section>`;
+  for (const w of list) {
+    html += `<section class="p-sec"><div class="head"><span class="lt">${iconSvg(w.id, 15)}<i>${w.id}</i></span><h2>${esc(w.t)}</h2><span class="req">${S.sel[w.id] === 'req' ? 'Moet' : 'Mag'}</span><span class="proof">${esc(w.proof)}</span></div>${REV ? PAPER_FILLED[w.id](b, REV.w[w.id] || {}) : PAPER[w.id](b)}</section>`;
+  }
+  return html;
 }
 
 /* ================= 3. OEFENEN ================= */
@@ -1929,6 +2033,33 @@ async function hostInit() {
   const back = el('button', {class:'btn small', onclick: async () => { await (HOST.mode === 'teacher' ? taskSaving : syncing); HOST.onClose?.(); }}, '← Terug');
   $('.bar .actions').prepend(back);
   $('.inlever-box label.f')?.setAttribute('hidden', '');
+
+  if (HOST.mode === 'review') {
+    // Leerkracht: werkblad met alles wat de gekozen leerling(en) digitaal invulden. Alleen lezen.
+    const ids = HOST.studentIds || [];
+    const [t, st, pr, fl] = await Promise.all([
+      sb.from('videoleren_tasks').select('*, videoleren_task_werkvormen(*)').eq('id', HOST.taskId).single(),
+      sb.from('students').select('id, first_name, last_name').in('id', ids),
+      sb.from('videoleren_progress').select('student_id, werkvorm, data, status').eq('task_id', HOST.taskId).in('student_id', ids),
+      sb.from('videoleren_files').select('id, storage_path').eq('task_id', HOST.taskId).in('student_id', ids).not('size_bytes', 'is', null),
+    ]);
+    if (t.error || !t.data) { document.body.innerHTML = '<p style="padding:24px">Deze taak kon niet geladen worden.</p><p style="padding:0 24px"><button id="vl-back" class="btn primary">Terug</button></p>'; $('#vl-back').onclick = () => HOST.onClose?.(); return; }
+    HOST.shareCode = t.data.share_code;
+    S = stateFromTask(t.data, t.data.videoleren_task_werkvormen || []);
+    const files = fl.data || [], urls = {};
+    if (files.length) {
+      const {data: signed} = await sb.storage.from('videoleren-files').createSignedUrls(files.map(f => f.storage_path), 3600);
+      const byPath = Object.fromEntries((signed || []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl]));
+      for (const f of files) if (byPath[f.storage_path]) urls[f.id] = byPath[f.storage_path];
+    }
+    const names = Object.fromEntries((st.data || []).map(x => [x.id, [x.first_name, x.last_name].filter(Boolean).join(' ')]));
+    REVIEW = ids.filter(id => names[id]).map(id => { const mine = (pr.data || []).filter(r => r.student_id === id && r.werkvorm !== 'kijken');
+      return {name: names[id], urls, w: Object.fromEntries(mine.map(r => [r.werkvorm, r.data || {}])), done: Object.fromEntries(mine.map(r => [r.werkvorm, r.status === 'klaar']))}; });
+    $('#btn-view').hidden = true;
+    $('#btn-print2').textContent = REVIEW.length > 1 ? `Alle ${REVIEW.length} werkbladen afdrukken of als pdf bewaren` : 'Afdrukken of bewaren als pdf';
+    go('paper');
+    return;
+  }
 
   if (HOST.mode === 'teacher') {
     const {data: t, error} = await sb.from('videoleren_tasks').select('*, videoleren_task_werkvormen(*)').eq('id', HOST.taskId).single();
