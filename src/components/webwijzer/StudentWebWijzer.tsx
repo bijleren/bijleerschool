@@ -57,6 +57,13 @@ interface StudentLogin {
 
 interface VideoleerTask { id: string; title: string; deadline: string; werkvormen: number; klaar: number }
 
+/** Word lists and open tasks this student has on woordenschat.be. */
+interface WoordenschatSummary { lists: number; tasks: number; hash: string }
+
+/** Logs the student in on woordenschat.be with the same card hash. */
+const woordenschatLoginUrl = (hash: string) =>
+  `https://woordenschat.be/student_login.php?next_hash=${encodeURIComponent(hash)}`;
+
 export function StudentWebWijzer({ studentId, studentName, accessHash, openVideoleerCode, onBackToDashboard, onStop }: StudentWebWijzerProps) {
   const { user } = useAuth();
   const [assignments, setAssignments] = useState<ContentAssignment[]>([]);
@@ -87,6 +94,8 @@ export function StudentWebWijzer({ studentId, studentName, accessHash, openVideo
   const [schoolHasZoeker, setSchoolHasZoeker] = useState(false); // schools.zoeker_enabled
   const [showFiches, setShowFiches] = useState(false);
   const [videoleerTasks, setVideoleerTasks] = useState<VideoleerTask[]>([]);
+  const [woordenschat, setWoordenschat] = useState<WoordenschatSummary | null>(null);
+  const previewHashRef = React.useRef<{ studentId: string; hash?: string } | null>(null);
   const [showVideoleerList, setShowVideoleerList] = useState(false);
   const [videoleerOpen, setVideoleerOpen] = useState<{ taskId?: string; shareCode?: string } | null>(
     accessHash && openVideoleerCode ? { shareCode: openVideoleerCode } : null
@@ -104,11 +113,13 @@ export function StudentWebWijzer({ studentId, studentName, accessHash, openVideo
     fetchStudentFiches();
     checkActiveBoard();
     fetchVideoleerTasks();
+    fetchWoordenschat();
 
     const interval = setInterval(() => {
       fetchAssignments();
       checkActiveBoard();
       fetchVideoleerTasks();
+      fetchWoordenschat();
     }, 15000);
 
     const subscription = supabase
@@ -131,6 +142,35 @@ export function StudentWebWijzer({ studentId, studentName, accessHash, openVideo
       subscription.unsubscribe();
     };
   }, [studentId, activeBoard]);
+
+  // Word lists and tasks live on woordenschat.be, not in webwijzer_assignments.
+  // When the student has any, show a tile that logs them in there with the same
+  // card, so one scan is enough. In the teacher preview there is no accessHash,
+  // so read it from the student row (teachers can read their school's students).
+  const fetchWoordenschat = async () => {
+    try {
+      let hash = accessHash
+        ?? (previewHashRef.current?.studentId === studentId ? previewHashRef.current.hash : undefined);
+      if (!hash && previewHashRef.current?.studentId !== studentId) {
+        const { data } = await supabase
+          .from('students')
+          .select('access_hash')
+          .eq('id', studentId)
+          .maybeSingle();
+        hash = data?.access_hash ?? undefined;
+        previewHashRef.current = { studentId, hash };
+      }
+      if (!hash) return setWoordenschat(null);
+
+      const { data, error } = await supabase.rpc('webwijzer_student_woordenschat', { p_hash: hash });
+      if (error || !data) return;
+      const lists = Number(data.lists) || 0;
+      const tasks = Number(data.tasks) || 0;
+      setWoordenschat(lists > 0 || tasks > 0 ? { lists, tasks, hash } : null);
+    } catch (error) {
+      console.error('Error fetching woordenschat summary:', error);
+    }
+  };
 
   const fetchVideoleerTasks = async () => {
     if (!accessHash) return;
@@ -998,12 +1038,49 @@ export function StudentWebWijzer({ studentId, studentName, accessHash, openVideo
                 <h2 id="active-content-heading" className="text-2xl font-bold text-gray-900 mb-4">
                   Actieve inhoud
                 </h2>
-                {activeContent.length === 0 ? (
+                {activeContent.length === 0 && !woordenschat ? (
                   <Card className="text-center py-12">
                     <p className="text-xl text-gray-600">Geen inhoud beschikbaar</p>
                   </Card>
                 ) : (
                   <div className="grid grid-cols-2 gap-4" role="list">
+                    {woordenschat && (
+                      <a
+                        href={woordenschatLoginUrl(woordenschat.hash)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="relative block p-6 bg-white rounded-2xl shadow-lg hover:shadow-xl transition-all transform hover:scale-105 focus:ring-4 focus:ring-blue-300 focus:outline-none"
+                        style={{ borderTop: '6px solid #2f6fb0' }}
+                        aria-label={
+                          woordenschat.tasks > 0
+                            ? `Open Woordenschat, ${woordenschat.tasks} ${woordenschat.tasks === 1 ? 'taak' : 'taken'}`
+                            : 'Open Woordenschat'
+                        }
+                        role="listitem"
+                      >
+                        {woordenschat.tasks > 0 && (
+                          <span
+                            className="absolute top-2 right-2 bg-orange-500 text-white px-2.5 py-0.5 rounded-full text-sm font-bold"
+                            aria-hidden="true"
+                          >
+                            {woordenschat.tasks}
+                          </span>
+                        )}
+                        <div
+                          className="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center text-5xl"
+                          style={{ backgroundColor: '#2f6fb020' }}
+                          aria-hidden="true"
+                        >
+                          📚
+                        </div>
+                        <h3 className="text-lg font-bold text-gray-900 text-center">Woordenschat</h3>
+                        {woordenschat.tasks > 0 && (
+                          <p className="text-sm text-gray-600 text-center mt-1">
+                            {woordenschat.tasks === 1 ? '1 taak' : `${woordenschat.tasks} taken`}
+                          </p>
+                        )}
+                      </a>
+                    )}
                     {activeContent.map((assignment) => (
                       <button
                         key={assignment.id}

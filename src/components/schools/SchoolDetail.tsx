@@ -192,6 +192,7 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
     fetchGroups();
     fetchSchoolUsers();
     fetchSchoolTagsForFilter();
+    fetchTabCounts();
 
     const searchQuery = sessionStorage.getItem('studentSearchQuery');
     if (searchQuery) {
@@ -199,6 +200,40 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
       sessionStorage.removeItem('studentSearchQuery');
     }
   }, []);
+
+  // Colleagues add students and classes too: refresh the lists (and the
+  // counts next to the tabs) when this browser tab becomes visible again.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      fetchStudents();
+      fetchGroups();
+      fetchTabCounts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [school.id]);
+
+  // The Leerjaren and Vakken tabs only report their count once opened, so
+  // load both counts up front; otherwise the tabs show "(0)".
+  const fetchTabCounts = async () => {
+    const countActive = (table: 'school_grades' | 'school_subjects') =>
+      supabase
+        .from(table)
+        .select('id', { count: 'exact', head: true })
+        .eq('school_id', school.id)
+        .eq('is_active', true);
+    try {
+      const [grades, subjects] = await Promise.all([
+        countActive('school_grades'),
+        countActive('school_subjects'),
+      ]);
+      if (!grades.error && grades.count !== null) setGradesCount(grades.count);
+      if (!subjects.error && subjects.count !== null) setSubjectsCount(subjects.count);
+    } catch (error) {
+      console.error('Error fetching tab counts:', error);
+    }
+  };
 
   const fetchSchoolTagsForFilter = async () => {
     try {
