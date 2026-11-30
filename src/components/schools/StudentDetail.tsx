@@ -27,7 +27,7 @@ interface Student {
   color: string | null;
   symbol_url: string | null;
   student_display_number: number | null;
-  pin_code: string | null;
+  has_pin?: boolean;
   student_code: string | null;
   access_hash: string | null;
 }
@@ -120,7 +120,11 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
   const [editSelectedLeerjaar, setEditSelectedLeerjaar] = useState('');
   const [editColor, setEditColor] = useState(student.color || '#3B82F6');
   const [editDisplayNumber, setEditDisplayNumber] = useState(student.student_display_number?.toString() || '');
-  const [editPinCode, setEditPinCode] = useState(student.pin_code || '');
+  // PINs are stored hashed. The edit field only sets a NEW pin (empty = keep);
+  // a new PIN is visible once, right after it is set (justSetPin).
+  const [editPinCode, setEditPinCode] = useState('');
+  const [justSetPin, setJustSetPin] = useState<string | null>(null);
+  const [savingPin, setSavingPin] = useState(false);
   const [showPinCode, setShowPinCode] = useState(false);
   const [profilePictureFile, setProfilePictureFile] = useState<File | null>(null);
   const [symbolFile, setSymbolFile] = useState<File | null>(null);
@@ -557,48 +561,38 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
     }
   };
 
-  const generateStudentCode = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = '';
-    for (let i = 0; i < 8; i++) {
-      code += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return code;
-  };
-
-  const generateAccessHash = () => {
-    const array = new Uint8Array(32);
-    crypto.getRandomValues(array);
-    return btoa(String.fromCharCode.apply(null, Array.from(array)));
+  // New code + QR hash (and optionally a new PIN), generated on the server by
+  // rotate_student_credentials. Old card, code and remembered app logins stop working.
+  const rotateCredentials = async (pinMode: 'keep' | 'renew') => {
+    const { data, error } = await supabase.rpc('rotate_student_credentials', {
+      p_student_ids: [student.id],
+      p_pin_mode: pinMode,
+    });
+    if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) throw new Error('Geen toegang tot deze leerling');
+    setStudentCode(row.student_code);
+    setAccessHash(row.access_hash);
+    if (row.new_pin) setJustSetPin(row.new_pin);
+    return row as { student_code: string; access_hash: string; new_pin: string | null };
   };
 
   const regenerateStudentCode = async () => {
-    if (!confirm('Are you sure you want to regenerate the student code? The old QR code will no longer work.')) {
+    if (!confirm('Nieuwe kaart maken? De oude QR-kaart en code werken meteen niet meer. Ook op tablets waar dit kind onthouden was, moet het opnieuw inloggen.')) {
       return;
     }
+    const pinMode = student.has_pin && confirm('Ook een nieuwe pincode maken? (aanbevolen: de oude pincodes waren tot 30 november niet goed afgeschermd)')
+      ? 'renew' : 'keep';
 
     setRegeneratingCode(true);
-
     try {
-      const newCode = generateStudentCode();
-      const newHash = generateAccessHash();
-
-      const { error } = await supabase
-        .from('students')
-        .update({
-          student_code: newCode,
-          access_hash: newHash,
-        })
-        .eq('id', student.id);
-
-      if (error) throw error;
-
-      setStudentCode(newCode);
-      setAccessHash(newHash);
-      setMessage('Student code successfully regenerated');
+      const row = await rotateCredentials(pinMode);
+      setMessage(row.new_pin
+        ? `Nieuwe kaart klaar. Nieuwe pincode: ${row.new_pin}. Noteer hem: hij is later niet meer zichtbaar.`
+        : 'Nieuwe kaart klaar. Druk de kaart opnieuw af.');
     } catch (error) {
       console.error('Error regenerating student code:', error);
-      setMessage('Failed to regenerate student code');
+      setMessage('Nieuwe kaart maken is mislukt.');
     } finally {
       setRegeneratingCode(false);
     }
@@ -606,25 +600,37 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
 
   const generateInitialStudentCode = async () => {
     if (studentCode) return;
-
     try {
-      const newCode = generateStudentCode();
-      const newHash = generateAccessHash();
-
-      const { error } = await supabase
-        .from('students')
-        .update({
-          student_code: newCode,
-          access_hash: newHash,
-        })
-        .eq('id', student.id);
-
-      if (error) throw error;
-
-      setStudentCode(newCode);
-      setAccessHash(newHash);
+      await rotateCredentials('keep');
     } catch (error) {
       console.error('Error generating student code:', error);
+    }
+  };
+
+  // pin: 4 digits = set, 'random' = generate, null = remove (set_student_pin RPC hashes it)
+  const applyPin = async (pin: string | null) => {
+    const { data, error } = await supabase.rpc('set_student_pin', { p_student_id: student.id, p_pin: pin });
+    if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data;
+    const shown: string | null = pin === 'random' ? row?.new_pin ?? null : pin;
+    setJustSetPin(shown);
+    return { hasPin: !!row?.has_pin, shown };
+  };
+
+  const quickPin = async (pin: 'random' | null) => {
+    if (pin === null && !confirm(`Pincode van ${student.first_name} verwijderen? Inloggen met de code alleen volstaat dan.`)) return;
+    setSavingPin(true);
+    try {
+      const { hasPin, shown } = await applyPin(pin);
+      onStudentUpdated({ ...student, has_pin: hasPin });
+      setMessage(shown
+        ? `Nieuwe pincode: ${shown}. Noteer hem: hij is later niet meer zichtbaar.`
+        : 'Pincode verwijderd.');
+    } catch (error) {
+      console.error('Error updating pin code:', error);
+      setMessage('Pincode aanpassen is mislukt.');
+    } finally {
+      setSavingPin(false);
     }
   };
 
@@ -816,8 +822,13 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
   };
 
   const updateStudent = async () => {
+    if (editPinCode && !/^[0-9]{4}$/.test(editPinCode)) {
+      setMessage('Pincode moet exact 4 cijfers zijn');
+      return;
+    }
     setLoading(true);
     setMessage('');
+    let pinNote = '';
 
     try {
       let profilePictureUrl: string | null = profilePicturePreview || null;
@@ -856,7 +867,6 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
           date_of_birth: editDateOfBirth || null,
           color: editColor,
           student_display_number: editDisplayNumber ? parseInt(editDisplayNumber) : null,
-          pin_code: editPinCode || null,
           profile_picture_url: profilePictureUrl,
           symbol_url: symbolUrl,
         })
@@ -889,7 +899,15 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
         }
       }
 
-      onStudentUpdated(data);
+      let updated = data;
+      if (editPinCode) {
+        const { hasPin } = await applyPin(editPinCode);
+        updated = { ...data, has_pin: hasPin };
+        pinNote = `Opgeslagen. Nieuwe pincode: ${editPinCode}. Noteer hem: hij is later niet meer zichtbaar.`;
+        setEditPinCode('');
+      }
+
+      onStudentUpdated(updated);
       setIsEditing(false);
       setEditSelectedLeerjaar('');
       setProfilePictureFile(null);
@@ -897,6 +915,7 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
       if (!message) {
         setMessage('Student succesvol bijgewerkt!');
       }
+      if (pinNote) setMessage(pinNote);
       fetchStudentGrades();
     } catch (error) {
       console.error('Error updating student:', error);
@@ -1137,7 +1156,7 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Pincode (4 cijfers)
+                {student.has_pin ? 'Nieuwe pincode (leeg = niet wijzigen)' : 'Pincode instellen (4 cijfers, optioneel)'}
               </label>
               <div className="flex items-center space-x-2">
                 <Input
@@ -1147,8 +1166,9 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
                     const value = e.target.value.replace(/\D/g, '').slice(0, 4);
                     setEditPinCode(value);
                   }}
-                  placeholder="0000"
+                  placeholder={student.has_pin ? '••••' : '0000'}
                   maxLength={4}
+                  inputMode="numeric"
                   className="flex-1"
                 />
                 <button
@@ -1238,22 +1258,32 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
                   </p>
                 </div>
               )}
-              {student.pin_code && (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Pincode</label>
-                  <div className="flex items-center space-x-2">
-                    <p className="text-gray-900 font-mono">
-                      {showPinCode ? student.pin_code : '••••'}
-                    </p>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Pincode</label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <p className="text-gray-900 font-mono" title={justSetPin ? 'Alleen nu zichtbaar: noteer hem' : undefined}>
+                    {justSetPin
+                      ? <span className="font-semibold text-green-700">{justSetPin}</span>
+                      : student.has_pin ? 'ingesteld ✓' : <span className="text-gray-400 italic font-sans">geen</span>}
+                  </p>
+                  <button
+                    onClick={() => quickPin('random')}
+                    disabled={savingPin}
+                    className="text-xs px-2 py-1 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition-colors"
+                  >
+                    Nieuwe pincode
+                  </button>
+                  {student.has_pin && (
                     <button
-                      onClick={() => setShowPinCode(!showPinCode)}
-                      className="p-1 text-gray-600 hover:text-gray-800 transition-colors"
+                      onClick={() => quickPin(null)}
+                      disabled={savingPin}
+                      className="text-xs px-2 py-1 border border-gray-300 rounded-md text-red-600 hover:bg-red-50 transition-colors"
                     >
-                      {showPinCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      Verwijderen
                     </button>
-                  </div>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
           </div>
         )}
@@ -1487,7 +1517,7 @@ export function StudentDetail({ student, schoolId, onBack, onStudentUpdated }: S
                 size="sm"
               >
                 <RefreshCw className={`w-4 h-4 mr-2 ${regeneratingCode ? 'animate-spin' : ''}`} />
-                Regenerate
+                Nieuwe kaart
               </Button>
             </div>
             <p className="text-sm text-gray-600 mt-2">

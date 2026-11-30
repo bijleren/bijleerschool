@@ -8,7 +8,7 @@ import { StudentImport } from './StudentImport';
 import { GradeManagement } from '../schoolday/GradeManagement';
 import { SubjectsManagement } from '../schoolday/SubjectsManagement';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
-import { ArrowLeft, CreditCard as Edit, Save, X, Plus, Users, GraduationCap, UserPlus, Trash2, Search, Heart, Star, Upload, Clock, CheckCircle, XCircle, AlertTriangle, BookOpen, Eye, HardDrive, Calendar, LogOut, Tag, Image as ImageIcon, Zap, Download, Key, EyeOff, Check } from 'lucide-react';
+import { ArrowLeft, CreditCard as Edit, Save, X, Plus, Users, GraduationCap, UserPlus, Trash2, Search, Heart, Star, Upload, Clock, CheckCircle, XCircle, AlertTriangle, BookOpen, Eye, HardDrive, Calendar, LogOut, Tag, Image as ImageIcon, Zap, Download, Key, Check, Shuffle } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { formatStudentClasses, studentClassesLabel, type StudentGroupLink } from '../../lib/studentClasses';
 import { trackFileUpload } from '../../utils/storageTracking';
@@ -42,7 +42,7 @@ interface Student {
   profile_picture_url?: string | null;
   symbol_url?: string | null;
   color?: string | null;
-  pin_code?: string | null;
+  has_pin?: boolean;
   student_groups?: StudentGroupLink[] | null;
 }
 
@@ -139,7 +139,8 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
   const [quickUploadingId, setQuickUploadingId] = useState<string | null>(null);
   const [schoolColors, setSchoolColors] = useState<string[]>([]);
   const [colorPickerOpenId, setColorPickerOpenId] = useState<string | null>(null);
-  const [visiblePinIds, setVisiblePinIds] = useState<Set<string>>(new Set());
+  // PINs are stored hashed: a PIN is only visible right after the coach sets or generates it.
+  const [justSetPins, setJustSetPins] = useState<Record<string, string>>({});
   const [editingPinId, setEditingPinId] = useState<string | null>(null);
   const [editPinValue, setEditPinValue] = useState('');
   const [savingPinId, setSavingPinId] = useState<string | null>(null);
@@ -653,18 +654,9 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
     }
   };
 
-  const togglePinVisibility = (studentId: string) => {
-    setVisiblePinIds(prev => {
-      const next = new Set(prev);
-      if (next.has(studentId)) next.delete(studentId);
-      else next.add(studentId);
-      return next;
-    });
-  };
-
   const startEditPin = (student: Student) => {
     setEditingPinId(student.id);
-    setEditPinValue(student.pin_code || '');
+    setEditPinValue('');
   };
 
   const cancelEditPin = () => {
@@ -672,23 +664,44 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
     setEditPinValue('');
   };
 
-  const saveQuickPin = async (studentId: string) => {
-    const trimmed = editPinValue.trim();
+  // pin: 4 digits = set, 'random' = generate, null = remove. Goes through the
+  // set_student_pin RPC, which hashes the PIN; the plain PIN is never read back.
+  const applyPin = async (studentId: string, pin: string | null) => {
+    if (pin && pin !== 'random' && !/^[0-9]{4}$/.test(pin)) {
+      setMessage('Een pincode bestaat uit precies 4 cijfers.');
+      return;
+    }
     setSavingPinId(studentId);
     try {
-      const { error } = await supabase
-        .from('students')
-        .update({ pin_code: trimmed || null })
-        .eq('id', studentId);
+      const { data, error } = await supabase.rpc('set_student_pin', { p_student_id: studentId, p_pin: pin });
       if (error) throw error;
-      setStudents(prev => prev.map(s => s.id === studentId ? { ...s, pin_code: trimmed || null } : s));
+      const row = Array.isArray(data) ? data[0] : data;
+      const shown = pin === 'random' ? row?.new_pin : pin;
+      setStudents(prev => prev.map(s => s.id === studentId ? { ...s, has_pin: !!row?.has_pin } : s));
+      setJustSetPins(prev => {
+        const next = { ...prev };
+        if (shown) next[studentId] = shown; else delete next[studentId];
+        return next;
+      });
       setEditingPinId(null);
       setEditPinValue('');
     } catch (err) {
       console.error('Error updating pin code:', err);
+      setMessage('Pincode aanpassen is mislukt.');
     } finally {
       setSavingPinId(null);
     }
+  };
+
+  const saveQuickPin = (studentId: string) => {
+    const trimmed = editPinValue.trim();
+    if (!trimmed) { cancelEditPin(); return; }
+    applyPin(studentId, trimmed);
+  };
+
+  const removeQuickPin = (student: Student) => {
+    if (!confirm(`Pincode van ${student.first_name} verwijderen? Inloggen met de code alleen volstaat dan.`)) return;
+    applyPin(student.id, null);
   };
 
   const handleStudentClick = (student: Student) => {
@@ -1381,8 +1394,9 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
                                     if (e.key === 'Escape') cancelEditPin();
                                   }}
                                   autoFocus
-                                  maxLength={10}
-                                  placeholder="Pincode"
+                                  maxLength={4}
+                                  inputMode="numeric"
+                                  placeholder="Nieuwe pin"
                                   className="w-20 px-2 py-1 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                                 />
                                 <button
@@ -1408,21 +1422,34 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
                                 <button
                                   onClick={() => startEditPin(student)}
                                   className="px-2 py-1 text-sm text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors min-w-[3rem] text-center"
-                                  title="Klik om pincode aan te passen"
+                                  title={justSetPins[student.id]
+                                    ? 'Nieuwe pincode: alleen nu zichtbaar, noteer hem. Klik om te wijzigen.'
+                                    : 'Klik om een nieuwe pincode in te stellen'}
                                 >
-                                  {student.pin_code
-                                    ? (visiblePinIds.has(student.id) ? student.pin_code : '••••')
-                                    : <span className="text-gray-400 italic">geen</span>}
+                                  {justSetPins[student.id]
+                                    ? <span className="font-mono font-semibold text-green-700">{justSetPins[student.id]}</span>
+                                    : student.has_pin
+                                      ? 'PIN ✓'
+                                      : <span className="text-gray-400 italic">geen</span>}
                                 </button>
-                                {student.pin_code && (
+                                <button
+                                  onClick={() => applyPin(student.id, 'random')}
+                                  disabled={savingPinId === student.id}
+                                  className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                  title="Willekeurige nieuwe pincode"
+                                >
+                                  {savingPinId === student.id
+                                    ? <div className="w-3.5 h-3.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                                    : <Shuffle className="w-3.5 h-3.5" />}
+                                </button>
+                                {student.has_pin && (
                                   <button
-                                    onClick={() => togglePinVisibility(student.id)}
-                                    className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors"
-                                    title={visiblePinIds.has(student.id) ? 'Verberg pincode' : 'Toon pincode'}
+                                    onClick={() => removeQuickPin(student)}
+                                    disabled={savingPinId === student.id}
+                                    className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                                    title="Pincode verwijderen"
                                   >
-                                    {visiblePinIds.has(student.id)
-                                      ? <EyeOff className="w-3.5 h-3.5" />
-                                      : <Eye className="w-3.5 h-3.5" />}
+                                    <X className="w-3.5 h-3.5" />
                                   </button>
                                 )}
                               </div>
