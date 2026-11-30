@@ -6,8 +6,10 @@ import { Input } from '../ui/Input';
 import { Card } from '../ui/Card';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { GroupStudentImport } from './GroupStudentImport';
-import { ArrowLeft, CreditCard as Edit, Save, X, Plus, Users, GraduationCap, UserPlus, Trash2, Search, Heart, Star, AlertTriangle, Calendar, Clock, Upload, Palette } from 'lucide-react';
+import { ArrowLeft, CreditCard as Edit, Save, X, Plus, Users, GraduationCap, UserPlus, Trash2, Search, Heart, Star, AlertTriangle, Calendar, Clock, Upload, Palette, Key } from 'lucide-react';
 import { formatStudentClasses, getStudentClassNames, studentClassesLabel, type StudentGroupLink } from '../../lib/studentClasses';
+import { StudentCredentialsBulk, PreLeakCardsBanner } from './StudentCredentialsBulk';
+import { hasPreLeakCard } from '../../lib/studentCredentials';
 
 interface Group {
   id: string;
@@ -40,6 +42,9 @@ interface Student {
   student_number: string | null;
   grade_level: string | null;
   color: string | null;
+  has_pin?: boolean;
+  credentials_rotated_at?: string | null;
+  created_at?: string | null;
   student_groups?: StudentGroupLink[] | null;
 }
 
@@ -131,6 +136,9 @@ export function GroupDetail({ group, schoolId, onBack, onGroupUpdated }: GroupDe
   const [showBulkColorModal, setShowBulkColorModal] = useState(false);
   const [bulkColor, setBulkColor] = useState('#3B82F6');
   const [bulkColorApplying, setBulkColorApplying] = useState(false);
+  // Bulk "Pincodes" / "Nieuwe kaarten" for (part of) this class.
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [studentSearch, setStudentSearch] = useState('');
   const [teammemberSearch, setTeammemberSearch] = useState('');
 
@@ -1004,6 +1012,15 @@ export function GroupDetail({ group, schoolId, onBack, onGroupUpdated }: GroupDe
               <Palette className="w-4 h-4 mr-2" />
               Kleur instellen
             </Button>
+            <Button
+              variant={selectMode ? 'primary' : 'secondary'}
+              onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()); }}
+              disabled={groupStudents.length === 0}
+              title="Kinderen selecteren voor nieuwe pincodes of nieuwe kaarten"
+            >
+              <Key className="w-4 h-4 mr-2" />
+              Kaarten &amp; pincodes
+            </Button>
             <Button variant="secondary" onClick={() => setShowImportStudents(true)}>
               <Upload className="w-4 h-4 mr-2" />
               Importeren
@@ -1053,12 +1070,31 @@ export function GroupDetail({ group, schoolId, onBack, onGroupUpdated }: GroupDe
           </div>
         )}
 
+        <PreLeakCardsBanner
+          students={groupStudents.map(sg => sg.students)}
+          onSelect={(ids) => { setSelectMode(true); setSelectedIds(new Set(ids)); }}
+        />
+
         <div className="space-y-2">
           {groupStudents.length === 0 ? (
             <p className="text-gray-500 text-center py-8">Geen leerlingen in deze groep</p>
           ) : (
             groupStudents.map((studentGroup) => (
               <div key={studentGroup.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
+                {selectMode && (
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(studentGroup.students.id)}
+                    onChange={() => setSelectedIds(prev => {
+                      const next = new Set(prev);
+                      const id = studentGroup.students.id;
+                      if (next.has(id)) next.delete(id); else next.add(id);
+                      return next;
+                    })}
+                    className="w-5 h-5 mr-3 flex-shrink-0 cursor-pointer"
+                    aria-label={`${studentGroup.students.first_name} ${studentGroup.students.last_name} selecteren`}
+                  />
+                )}
                 <div
                   className="flex-1 cursor-pointer"
                   onClick={() => handleStudentClick(studentGroup.students.id)}
@@ -1068,6 +1104,12 @@ export function GroupDetail({ group, schoolId, onBack, onGroupUpdated }: GroupDe
                   </span>
                   {studentGroup.students.student_number && (
                     <span className="text-sm text-gray-500 ml-2">#{studentGroup.students.student_number}</span>
+                  )}
+                  {selectMode && (
+                    <span className="ml-2 inline-flex gap-1 align-middle">
+                      {studentGroup.students.has_pin && <span className="text-xs px-1.5 py-0.5 rounded bg-gray-200 text-gray-700">PIN</span>}
+                      {hasPreLeakCard(studentGroup.students) && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" title="Kaart van vóór 30 november">oude kaart</span>}
+                    </span>
                   )}
                   {(() => {
                     const otherClasses = getStudentClassNames(studentGroup.students).filter(name => name !== group.name);
@@ -1107,6 +1149,19 @@ export function GroupDetail({ group, schoolId, onBack, onGroupUpdated }: GroupDe
             ))
           )}
         </div>
+
+        {selectMode && (
+          <StudentCredentialsBulk
+            schoolId={schoolId}
+            contextLabel={`klas ${group.name}`}
+            selected={groupStudents.map(sg => sg.students).filter(s => selectedIds.has(s.id))}
+            selectAllLabel={`Hele klas selecteren (${groupStudents.length})`}
+            onSelectAll={() => setSelectedIds(new Set(groupStudents.map(sg => sg.students.id)))}
+            onClearSelection={() => setSelectedIds(new Set())}
+            onClose={() => { setSelectMode(false); setSelectedIds(new Set()); }}
+            onChanged={fetchGroupMembers}
+          />
+        )}
       </Card>
 
       {/* Teammembers Section */}

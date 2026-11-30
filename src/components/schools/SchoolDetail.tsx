@@ -18,6 +18,8 @@ import { TemplateBuilder } from '../schoolday/TemplateBuilder';
 import { TemplateConnections } from '../schoolday/TemplateConnections';
 import { LessonTimingSettings } from '../schoolday/LessonTimingSettings';
 import { SchoolTagsSettings } from './SchoolTagsSettings';
+import { StudentCredentialsBulk, PreLeakCardsBanner } from './StudentCredentialsBulk';
+import { hasPreLeakCard } from '../../lib/studentCredentials';
 
 interface School {
   id: string;
@@ -43,6 +45,7 @@ interface Student {
   symbol_url?: string | null;
   color?: string | null;
   has_pin?: boolean;
+  credentials_rotated_at?: string | null;
   student_groups?: StudentGroupLink[] | null;
 }
 
@@ -144,6 +147,9 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
   const [editingPinId, setEditingPinId] = useState<string | null>(null);
   const [editPinValue, setEditPinValue] = useState('');
   const [savingPinId, setSavingPinId] = useState<string | null>(null);
+  // Bulk "Pincodes" / "Nieuwe kaarten": a coach ticks children (or filters, then selects all).
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDragging, setIsBulkDragging] = useState(false);
   const [bulkUploadStatus, setBulkUploadStatus] = useState<{ current: number; total: number; name: string } | null>(null);
 
@@ -764,14 +770,20 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
   });
 
   useEffect(() => {
-    if (studentSearch && filteredStudents.length === 1 && students.length > 0) {
+    if (!selectMode && studentSearch && filteredStudents.length === 1 && students.length > 0) {
       const autoNavigateTimeout = setTimeout(() => {
         handleStudentClick(filteredStudents[0]);
       }, 500);
 
       return () => clearTimeout(autoNavigateTimeout);
     }
-  }, [filteredStudents.length, studentSearch, students.length]);
+  }, [filteredStudents.length, studentSearch, students.length, selectMode]);
+
+  const toggleSelected = (id: string) => setSelectedIds(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const filteredGroups = groups.filter(group =>
     groupSearch === '' ||
@@ -1058,6 +1070,15 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
                   <Zap className="w-4 h-4 mr-2" />
                   Snel aanpassen
                 </Button>
+                <Button
+                  variant={selectMode ? 'primary' : 'secondary'}
+                  onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()); }}
+                  disabled={students.length === 0}
+                  title="Kinderen selecteren voor nieuwe pincodes of nieuwe kaarten"
+                >
+                  <Key className="w-4 h-4 mr-2" />
+                  Kaarten &amp; pincodes
+                </Button>
                 <Button onClick={() => setShowAddStudent(true)}>
                   <Plus className="w-4 h-4 mr-2" />
                   Student toevoegen
@@ -1218,6 +1239,11 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
             </div>
           )}
 
+          <PreLeakCardsBanner
+            students={students}
+            onSelect={(ids) => { setSelectMode(true); setSelectedIds(new Set(ids)); }}
+          />
+
           <div className="grid gap-4">
             {filteredStudents.length === 0 ? (
               <Card className="text-center py-12">
@@ -1243,6 +1269,15 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
                 <Card key={student.id} className="hover:shadow-md transition-shadow">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-4">
+                      {selectMode && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(student.id)}
+                          onChange={() => toggleSelected(student.id)}
+                          className="w-5 h-5 flex-shrink-0 cursor-pointer"
+                          aria-label={`${student.first_name} ${student.last_name} selecteren`}
+                        />
+                      )}
                       <div className="flex items-center gap-2 flex-shrink-0">
                         {quickUploadMode ? (
                           <label
@@ -1464,6 +1499,12 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
                         >
                           {student.first_name} {student.last_name}
                         </button>
+                        {selectMode && (
+                    <span className="ml-2 inline-flex gap-1 align-middle">
+                      {student.has_pin && <span className="text-xs px-1.5 py-0.5 rounded bg-gray-200 text-gray-700">PIN</span>}
+                      {hasPreLeakCard(student) && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" title="Kaart van vóór 30 november">oude kaart</span>}
+                    </span>
+                  )}
                         {student.student_number && (
                           <p className="text-sm text-gray-600">#{student.student_number}</p>
                         )}
@@ -1501,6 +1542,22 @@ export function SchoolDetail({ school, onBack, onSchoolUpdated, onNavigateToStud
               ))
             )}
           </div>
+
+          {selectMode && (
+            <StudentCredentialsBulk
+              schoolId={school.id}
+              schoolName={school.name}
+              contextLabel={studentSearch ? `zoekopdracht "${studentSearch}"` : school.name}
+              selected={students.filter(s => selectedIds.has(s.id))}
+              selectAllLabel={filteredStudents.length === students.length
+                ? `Hele school selecteren (${students.length})`
+                : `Alle ${filteredStudents.length} getoonde selecteren`}
+              onSelectAll={() => setSelectedIds(new Set(filteredStudents.map(s => s.id)))}
+              onClearSelection={() => setSelectedIds(new Set())}
+              onClose={() => { setSelectMode(false); setSelectedIds(new Set()); }}
+              onChanged={fetchStudents}
+            />
+          )}
         </div>
       )}
 

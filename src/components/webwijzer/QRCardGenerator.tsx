@@ -37,9 +37,11 @@ interface School {
 interface QRCardGeneratorProps {
   onClose: () => void;
   focusSchool: School | null;
+  /** Only these children (e.g. right after "Nieuwe kaarten"), preselected. */
+  onlyStudentIds?: string[];
 }
 
-export function QRCardGenerator({ onClose, focusSchool }: QRCardGeneratorProps) {
+export function QRCardGenerator({ onClose, focusSchool, onlyStudentIds }: QRCardGeneratorProps) {
   const { user } = useAuth();
   const [students, setStudents] = useState<Student[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -98,6 +100,10 @@ export function QRCardGenerator({ onClose, focusSchool }: QRCardGeneratorProps) 
 
       setStudents(studentsResult.data || []);
       setGroups(groupsResult.data || []);
+      if (onlyStudentIds) {
+        const wanted = new Set(onlyStudentIds);
+        setSelectedStudents(new Set((studentsResult.data || []).filter(s => wanted.has(s.id)).map(s => s.id)));
+      }
     } catch (error) {
       console.error('Error fetching data:', error);
     } finally {
@@ -124,6 +130,7 @@ export function QRCardGenerator({ onClose, focusSchool }: QRCardGeneratorProps) 
   };
 
   const filteredStudents = students.filter(s => {
+    if (onlyStudentIds && !onlyStudentIds.includes(s.id)) return false;
     const matchesSearch = `${s.first_name} ${s.last_name} ${s.student_number || ''} ${formatStudentClasses(s)}`
       .toLowerCase()
       .includes(searchTerm.toLowerCase());
@@ -516,7 +523,11 @@ export function QRCardGenerator({ onClose, focusSchool }: QRCardGeneratorProps) 
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
           <div>
             <h2 className="text-2xl font-bold text-gray-900">QR-kaarten Generator</h2>
-            <p className="text-gray-600 mt-1">Selecteer leerlingen om QR-kaarten te genereren (3x3 per pagina)</p>
+            <p className="text-gray-600 mt-1">
+              {onlyStudentIds
+                ? `Nieuwe kaarten voor ${onlyStudentIds.length} leerling${onlyStudentIds.length !== 1 ? 'en' : ''} (3x3 per pagina). De pincode staat niet op de kaart.`
+                : 'Selecteer leerlingen om QR-kaarten te genereren (3x3 per pagina)'}
+            </p>
             <p className="text-sm text-gray-500 mt-1">School: {focusSchool.name}</p>
           </div>
           <button
