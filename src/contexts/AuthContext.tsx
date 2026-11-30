@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 
@@ -53,18 +53,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        setLoading(false);
+  // The profile check runs once per signed-in user, not on every hourly
+  // TOKEN_REFRESHED (that was two extra queries per hour per open tab).
+  const profileCheckedFor = useRef<string | null>(null);
 
-        if (session?.user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
-          ensureProfileExists(session.user);
+  useEffect(() => {
+    let settled = false;
+    const apply = (session: Session | null) => {
+      settled = true;
+      setSession(session);
+      setUser(session?.user ?? null);
+      setLoading(false);
+    };
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        apply(session);
+
+        const u = session?.user;
+        if (u && profileCheckedFor.current !== u.id) {
+          profileCheckedFor.current = u.id;
+          // Supabase calls inside this callback can deadlock the auth lock
+          // (and leave the app on its loading spinner): run them afterwards.
+          setTimeout(() => ensureProfileExists(u), 0);
         }
       }
     );
+
+    // Fallback in case the initial auth event never arrives: ask directly.
+    supabase.auth.getSession()
+      .then(({ data }) => { if (!settled) apply(data.session); })
+      .catch((error) => {
+        console.error('Error reading session:', error);
+        if (!settled) apply(null);
+      });
 
     return () => subscription.unsubscribe();
   }, []);

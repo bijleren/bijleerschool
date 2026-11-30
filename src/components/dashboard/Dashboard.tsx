@@ -29,6 +29,7 @@ import { SchoolOnboarding } from '../onboarding/SchoolOnboarding';
 import { OnboardingChecklist } from '../onboarding/OnboardingChecklist';
 import { QANotificationBubble } from '../teaching/QANotificationBubble';
 import { EmergencyBroadcastBanner } from '../ui/EmergencyBroadcastBanner';
+import { AppLoading } from '../ui/AppLoading';
 
 interface School {
   id: string;
@@ -772,14 +773,7 @@ export function Dashboard() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">bijleer.school wordt geladen...</p>
-        </div>
-      </div>
-    );
+    return <AppLoading />;
   }
 
   // Show onboarding if user has no schools

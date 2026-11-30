@@ -18,20 +18,14 @@ import { OnsDoel } from './components/landing/OnsDoel';
 import { VoorWiePage } from './components/landing/VoorWiePage';
 import { PrijzenPage } from './components/landing/PrijzenPage';
 import { CookieBanner } from './components/landing/CookieBanner';
+import { AppLoading } from './components/ui/AppLoading';
 import { GraduationCap, ArrowLeft, Globe } from 'lucide-react';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">bijleer.school wordt geladen...</p>
-        </div>
-      </div>
-    );
+    return <AppLoading />;
   }
 
   return user ? <>{children}</> : <Navigate to="/login" replace />;
@@ -98,14 +92,7 @@ function RootRedirect() {
   const isPasswordReset = params.get('type') === 'recovery' || hashParams.get('type') === 'recovery' || params.has('access_token') || hashParams.has('access_token');
 
   if (hash || techniqueId || faqId || isPasswordReset) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">bijleer.school wordt geladen...</p>
-        </div>
-      </div>
-    );
+    return <AppLoading />;
   }
 
   return <LandingPage />;
@@ -151,14 +138,7 @@ function DirectTabRedirect({ tab }: { tab: string }) {
   }, [user, loading, navigate, tab, location.search]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">bijleer.school wordt geladen...</p>
-        </div>
-      </div>
-    );
+    return <AppLoading />;
   }
 
   return null;

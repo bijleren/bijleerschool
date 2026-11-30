@@ -7,23 +7,39 @@ if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error('Missing Supabase environment variables');
 }
 
-// Custom storage adapter to ensure persistent session storage
+// Custom storage adapter to ensure persistent session storage.
+// localStorage can throw (site data blocked, some private windows, quota
+// full). An exception here broke the auth start-up and left the app on its
+// loading spinner, so fall back to memory for this tab instead.
+const memoryStorage = new Map<string, string>();
 const customStorage = {
   getItem: (key: string) => {
-    if (typeof window !== 'undefined') {
-      const item = window.localStorage.getItem(key);
-      return item;
+    try {
+      if (typeof window !== 'undefined') {
+        return window.localStorage.getItem(key);
+      }
+    } catch {
+      return memoryStorage.get(key) ?? null;
     }
     return null;
   },
   setItem: (key: string, value: string) => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(key, value);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(key, value);
+      }
+    } catch {
+      memoryStorage.set(key, value);
     }
   },
   removeItem: (key: string) => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(key);
+    memoryStorage.delete(key);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // nothing stored there
     }
   },
 };
